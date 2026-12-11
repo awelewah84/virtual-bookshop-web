@@ -1,5 +1,8 @@
 import type {
   Book,
+  CashSummary,
+  QuickSaleInput,
+  RecordPaymentInput,
   CreateStaffUserInput,
   CreateBookInput,
   CreateReservationInput,
@@ -183,16 +186,47 @@ export async function createReservation(payload: CreateReservationInput): Promis
 }
 
 export async function updateReservationAdmin(reservationNo: string, payload: UpdateReservationAdminInput): Promise<unknown> {
-  return requestJson(`/api/reservations/${reservationNo}/admin`, {
+  return requestJson(`/api/reservations/${encodeURIComponent(reservationNo)}/admin`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
   })
 }
 
 export async function completeReservation(reservationNo: string): Promise<unknown> {
-  return requestJson(`/api/reservations/${reservationNo}/complete`, {
+  return requestJson(`/api/reservations/${encodeURIComponent(reservationNo)}/complete`, {
     method: 'POST',
   })
+}
+
+export async function cancelReservation(reservationNo: string): Promise<unknown> {
+  return requestJson(`/api/reservations/${encodeURIComponent(reservationNo)}/cancel`, {
+    method: 'POST',
+  })
+}
+
+type ReservationEnvelope = { message?: string; data?: Reservation }
+
+/** Deposit or balance payment (positive amount) or refund (negative amount). */
+export async function recordReservationPayment(reservationNo: string, payload: RecordPaymentInput): Promise<Reservation> {
+  const result = await requestJson<ReservationEnvelope>(`/api/reservations/${encodeURIComponent(reservationNo)}/payments`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return result.data ?? {}
+}
+
+/** Desk sale: creates the order and records what was paid in one call. */
+export async function createQuickSale(payload: QuickSaleInput): Promise<Reservation> {
+  const result = await requestJson<ReservationEnvelope>('/api/reservations/quick-sale', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return result.data ?? {}
+}
+
+export async function getCashSummary(filters?: SalesSummaryFilters): Promise<CashSummary> {
+  const data = await requestJson<SalesSummaryResponse>(`/api/reports/sales-summary${makeQueryString(filters)}`)
+  return data.cash ?? {}
 }
 
 export async function listRestockRequests(): Promise<RestockRequest[]> {

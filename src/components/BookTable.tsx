@@ -81,11 +81,11 @@ export function BookTable({ books, selectedBookId, onSelectBook }: Props) {
       </div>
 
       <div className="table-wrap">
-        <table>
+        <table className="book-table">
           <thead>
             <tr>
               <th>Book</th>
-              <th>Author</th>
+              <th className="col-author">Author</th>
               <th>Stock</th>
               <th>Price</th>
             </tr>
@@ -135,10 +135,11 @@ export function BookTable({ books, selectedBookId, onSelectBook }: Props) {
                       />
                       <div>
                         <strong>{title}</strong>
+                        <small className="author-inline">{author}</small>
                       </div>
                     </div>
                   </td>
-                  <td>{author}</td>
+                  <td className="col-author">{author}</td>
                   <td>{stock}</td>
                   <td>{price}</td>
                 </tr>

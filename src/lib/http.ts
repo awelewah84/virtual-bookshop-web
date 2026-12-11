@@ -1,5 +1,19 @@
 import { API_BASE_URL } from './env'
-import { getAccessToken } from '../auth/authStorage'
+import { clearAccessToken, getAccessToken } from '../auth/authStorage'
+
+/** The API answers errors as {"message": "..."}; show the message, not the raw JSON. */
+export function readErrorMessage(body: string): string {
+  try {
+    const parsed: unknown = JSON.parse(body)
+    if (parsed && typeof parsed === 'object' && typeof (parsed as { message?: unknown }).message === 'string') {
+      return (parsed as { message: string }).message
+    }
+  } catch {
+    // Not JSON: fall through to the raw text.
+  }
+
+  return body
+}
 
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getAccessToken()
@@ -16,7 +30,17 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
 
   if (!response.ok) {
     const body = await response.text()
-    throw new Error(body || `Request failed with status ${response.status}`)
+
+    // Staff tokens last a few hours; send the steward back to login instead of failing silently.
+    if (response.status === 401 && token && !path.startsWith('/api/staff/login')) {
+      clearAccessToken()
+      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        window.location.assign('/login')
+      }
+      throw new Error('Your session has expired. Please log in again.')
+    }
+
+    throw new Error(readErrorMessage(body) || `Request failed with status ${response.status}`)
   }
 
   if (response.status === 204) {
