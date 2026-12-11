@@ -1,444 +1,783 @@
-import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useToast } from '../hooks/useToast'
-import { completeReservation, listCatalog, listReservationsByStatus, updateReservationAdmin } from '../lib/api'
+import {
+  cancelReservation,
+  completeReservation,
+  listCatalog,
+  listReservations,
+  recordReservationPayment,
+  updateReservationAdmin,
+} from '../lib/api'
 import { formatCurrency } from '../lib/currency'
-import { updateReservationAdminSchema, type UpdateReservationAdminSchema } from '../lib/schemas'
-import type { Reservation, ReservationStatus } from '../types/api'
+import { fromPence, parseMoneyToPence, toPence } from '../lib/money'
+import type { Book, OrderLineInput, Reservation } from '../types/api'
 
 const RESERVATION_REFRESH_MS = 30_000
-const RESERVATION_STATUS_OPTIONS: ReservationStatus[] = ['ACTIVE', 'CANCELLED', 'EXPIRED', 'PAID']
+const PAGE_SIZE = 40
+const MAX_BOOKS_PER_ORDER = 30
+const MAX_COPIES_PER_TITLE = 50
+
+function itemQuantity(item: { quantity?: number }): number {
+  return typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1
+}
+
+type OrderFilter = 'open' | 'balance' | 'owed' | 'paid' | 'closed' | 'all'
+
+const FILTERS: Array<{ value: OrderFilter; label: string }> = [
+  { value: 'open', label: 'Open' },
+  { value: 'balance', label: 'Deposit paid' },
+  { value: 'owed', label: 'Owed to member' },
+  { value: 'paid', label: 'Paid' },
+  { value: 'closed', label: 'Cancelled / expired' },
+  { value: 'all', label: 'All' },
+]
+
+function balancePence(order: Reservation): number {
+  return toPence(order.balanceDue)
+}
+
+function paidPence(order: Reservation): number {
+  return toPence(order.amountPaid)
+}
+
+function matchesFilter(order: Reservation, filter: OrderFilter): boolean {
+  const status = String(order.status ?? '')
+
+  switch (filter) {
+    case 'open':
+      return status === 'ACTIVE'
+    case 'balance':
+      return status === 'ACTIVE' && paidPence(order) > 0 && balancePence(order) > 0
+    case 'owed':
+      return balancePence(order) < 0
+    case 'paid':
+      return status === 'PAID'
+    case 'closed':
+      return status === 'CANCELLED' || status === 'EXPIRED'
+    default:
+      return true
+  }
+}
 
 function statusClassName(status: string): string {
   const normalized = status.toLowerCase()
   if (normalized === 'active') {
     return 'status-badge status-active'
   }
-  if (normalized === 'paid' || normalized === 'completed') {
+  if (normalized === 'paid') {
     return 'status-badge status-completed'
   }
-  if (normalized === 'cancelled') {
-    return 'status-badge status-cancelled'
-  }
-  if (normalized === 'expired') {
-    return 'status-badge status-expired'
+  if (normalized === 'cancelled' || normalized === 'expired') {
+    return `status-badge status-${normalized}`
   }
   return 'status-badge'
 }
 
-function getExpiryText(expiresAtRaw: unknown): string {
-  if (!expiresAtRaw) {
-    return 'No expiry data'
+function statusLabel(status: string): string {
+  if (status === 'ACTIVE') {
+    return 'Open'
+  }
+  return status.charAt(0) + status.slice(1).toLowerCase()
+}
+
+function formatDateTime(value: unknown): string {
+  if (!value) {
+    return '-'
+  }
+  const date = new Date(String(value))
+  return Number.isNaN(date.getTime())
+    ? '-'
+    : date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+function getExpiryText(order: Reservation): string {
+  if (order.status !== 'ACTIVE' || paidPence(order) > 0 || !order.expiresAt) {
+    return ''
   }
 
-  const expiresAt = new Date(String(expiresAtRaw))
-  if (Number.isNaN(expiresAt.getTime())) {
-    return 'No expiry data'
+  const diffMs = new Date(String(order.expiresAt)).getTime() - Date.now()
+  if (Number.isNaN(diffMs)) {
+    return ''
   }
-
-  const now = new Date()
-  const diffMs = expiresAt.getTime() - now.getTime()
   if (diffMs <= 0) {
-    return 'Expired'
+    return 'Hold has run out'
   }
 
-  const totalMinutes = Math.floor(diffMs / (1000 * 60))
+  const totalMinutes = Math.floor(diffMs / 60_000)
   const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
+  return hours > 0 ? `Held for ${hours}h ${totalMinutes % 60}m more` : `Held for ${totalMinutes}m more`
+}
 
-  if (hours > 0) {
-    return `Expires in ${hours}h ${minutes}m`
+/** The one line a steward needs: has this member paid, and who owes whom. */
+function MoneyStatus({ order }: { order: Reservation }) {
+  const balance = balancePence(order)
+  const paid = paidPence(order)
+  const status = String(order.status ?? '')
+
+  if (balance < 0) {
+    return (
+      <p className="money-callout owed-to-member">
+        Bookshop owes member <strong>{formatCurrency(fromPence(-balance))}</strong>
+        <small>
+          {status === 'CANCELLED' || status === 'EXPIRED'
+            ? `Paid ${formatCurrency(fromPence(paid))}, order ${status.toLowerCase()}`
+            : `Paid ${formatCurrency(fromPence(paid))} against ${formatCurrency(order.totalCost ?? 0)}`}
+        </small>
+      </p>
+    )
   }
 
-  return `Expires in ${minutes}m`
+  if (status === 'ACTIVE' && paid > 0 && balance > 0) {
+    return (
+      <p className="money-callout balance-due">
+        <strong>{formatCurrency(fromPence(balance))}</strong> to complete
+        <small>Deposit paid: {formatCurrency(fromPence(paid))}</small>
+      </p>
+    )
+  }
+
+  if (status === 'ACTIVE' && balance > 0) {
+    return (
+      <p className="money-callout unpaid">
+        <strong>{formatCurrency(fromPence(balance))}</strong> to pay
+        <small>Nothing paid yet</small>
+      </p>
+    )
+  }
+
+  if (status === 'ACTIVE') {
+    return (
+      <p className="money-callout settled">
+        Fully paid <small>Ready to hand over</small>
+      </p>
+    )
+  }
+
+  if (status === 'PAID') {
+    return (
+      <p className="money-callout settled">
+        Paid in full <small>{formatCurrency(fromPence(paid))}</small>
+      </p>
+    )
+  }
+
+  return null
+}
+
+type PaymentDialogState = { order: Reservation; kind: 'payment' | 'refund' }
+
+function PaymentDialog({ state, onClose }: { state: PaymentDialogState; onClose: () => void }) {
+  const { order, kind } = state
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const reservationNo = String(order.reservationNo ?? '')
+  const maxPence = Math.abs(balancePence(order))
+  const [amountText, setAmountText] = useState(fromPence(maxPence).toFixed(2))
+  const [error, setError] = useState('')
+  const amountPence = parseMoneyToPence(amountText)
+  const isRefund = kind === 'refund'
+
+  const mutation = useMutation({
+    mutationFn: (pence: number) =>
+      recordReservationPayment(reservationNo, {
+        amount: fromPence(isRefund ? -pence : pence),
+        note: isRefund ? 'Refund' : pence < maxPence ? 'Deposit' : paidPence(order) > 0 ? 'Balance paid' : undefined,
+      }),
+    onSuccess: async (updated) => {
+      const remaining = toPence(updated.balanceDue)
+      toast.success(
+        isRefund
+          ? 'Refund recorded.'
+          : remaining > 0
+            ? `Payment recorded. ${formatCurrency(fromPence(remaining))} still to pay.`
+            : 'Paid in full. Order completed.',
+      )
+      await queryClient.invalidateQueries({ queryKey: ['reservations'] })
+      onClose()
+    },
+    onError: (mutationError) => setError(mutationError.message),
+  })
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError('')
+
+    if (amountPence === null || amountPence <= 0) {
+      setError('Enter an amount, for example 5 or 5.50.')
+      return
+    }
+
+    if (amountPence > maxPence) {
+      setError(
+        isRefund
+          ? `The member is only owed ${formatCurrency(fromPence(maxPence))}.`
+          : `Only ${formatCurrency(fromPence(maxPence))} is left to pay. Give change for anything over.`,
+      )
+      return
+    }
+
+    mutation.mutate(amountPence)
+  }
+
+  const remainingAfter = amountPence !== null && amountPence > 0 && amountPence < maxPence ? maxPence - amountPence : 0
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <section
+        className="panel modal-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label={isRefund ? 'Record refund' : 'Take payment'}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h2>{isRefund ? 'Refund member' : 'Take payment'}</h2>
+        <p className="panel-note">
+          {String(order.customerName ?? '')} · {reservationNo}
+        </p>
+
+        <dl className="money-summary">
+          <div>
+            <dt>Order total</dt>
+            <dd>{formatCurrency(order.totalCost ?? 0)}</dd>
+          </div>
+          <div>
+            <dt>Paid so far</dt>
+            <dd>{formatCurrency(order.amountPaid ?? 0)}</dd>
+          </div>
+          <div>
+            <dt>{isRefund ? 'Owed to member' : 'Left to pay'}</dt>
+            <dd>{formatCurrency(fromPence(maxPence))}</dd>
+          </div>
+        </dl>
+
+        <form onSubmit={submit}>
+          <label className="field">
+            <span>{isRefund ? 'Amount given back (£)' : 'Amount received now (£)'}</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={amountText}
+              onChange={(event) => setAmountText(event.target.value)}
+              autoFocus
+              autoComplete="off"
+            />
+          </label>
+
+          {!isRefund && remainingAfter > 0 && (
+            <p className="money-callout balance-due">
+              Part payment. <strong>{formatCurrency(fromPence(remainingAfter))}</strong> will still be owed.
+            </p>
+          )}
+          {error && <div className="error-banner">{error}</div>}
+
+          <div className="reservation-actions">
+            <button type="submit" className="btn-large" disabled={mutation.isPending}>
+              {mutation.isPending
+                ? 'Saving...'
+                : isRefund
+                  ? 'Record refund'
+                  : remainingAfter > 0
+                    ? 'Record part payment'
+                    : 'Paid - complete order'}
+            </button>
+            <button type="button" className="ghost" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+function EditOrderDialog({ order, catalog, onClose }: { order: Reservation; catalog: Book[]; onClose: () => void }) {
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const reservationNo = String(order.reservationNo ?? '')
+  const [customerName, setCustomerName] = useState(String(order.customerName ?? ''))
+  const [customerEmail, setCustomerEmail] = useState(String(order.customerEmail ?? ''))
+  const [lines, setLines] = useState<OrderLineInput[]>(() =>
+    (order.items ?? []).filter((item) => item.bookId).map((item) => ({ bookId: item.bookId, quantity: itemQuantity(item) })),
+  )
+  const bookIds = useMemo(() => lines.map((line) => line.bookId), [lines])
+  const originalQuantityById = useMemo(
+    () => new Map((order.items ?? []).map((item) => [item.bookId, itemQuantity(item)])),
+    [order.items],
+  )
+  const stockById = useMemo(
+    () =>
+      new Map(
+        catalog.map((book) => [String(book.bookId ?? book.id ?? ''), typeof book.stock === 'number' ? book.stock : 0]),
+      ),
+    [catalog],
+  )
+
+  // Copies already on this order are held for it, on top of what is left on the shelf.
+  const maxQuantityFor = (bookId: string) =>
+    Math.min(MAX_COPIES_PER_TITLE, (originalQuantityById.get(bookId) ?? 0) + (stockById.get(bookId) ?? 0))
+
+  const changeQuantity = (bookId: string, delta: number) => {
+    setLines((previous) =>
+      previous.map((line) =>
+        line.bookId === bookId
+          ? { ...line, quantity: Math.max(1, Math.min(maxQuantityFor(bookId), line.quantity + delta)) }
+          : line,
+      ),
+    )
+  }
+  const [error, setError] = useState('')
+
+  const originalTitleById = useMemo(
+    () => new Map((order.items ?? []).map((item) => [item.bookId, String(item.title ?? item.bookId)])),
+    [order.items],
+  )
+
+  const addableBooks = useMemo(
+    () =>
+      catalog
+        .map((book) => ({
+          id: String(book.bookId ?? book.id ?? ''),
+          title: String(book.title ?? 'Untitled'),
+          stock: typeof book.stock === 'number' ? book.stock : 0,
+          price: book.price,
+        }))
+        .filter((book) => book.id && !bookIds.includes(book.id) && book.stock > 0)
+        .sort((left, right) => left.title.localeCompare(right.title)),
+    [bookIds, catalog],
+  )
+
+  const titleFor = (bookId: string) =>
+    originalTitleById.get(bookId) ??
+    String(catalog.find((book) => String(book.bookId ?? book.id ?? '') === bookId)?.title ?? bookId)
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      updateReservationAdmin(reservationNo, {
+        customerName: customerName.trim(),
+        customerEmail: customerEmail.trim() || undefined,
+        items: lines,
+      }),
+    onSuccess: async () => {
+      toast.success('Order updated.')
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['reservations'] }),
+        queryClient.invalidateQueries({ queryKey: ['catalog'] }),
+      ])
+      onClose()
+    },
+    onError: (mutationError) => setError(mutationError.message),
+  })
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError('')
+
+    if (customerName.trim().length < 2) {
+      setError("Enter the member's name.")
+      return
+    }
+    if (bookIds.length === 0) {
+      setError('An order needs at least one book. Cancel the order instead.')
+      return
+    }
+
+    mutation.mutate()
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <section
+        className="panel modal-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Edit order"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h2>Edit order</h2>
+        <p className="panel-note">{reservationNo}</p>
+
+        <form onSubmit={submit}>
+          <label className="field">
+            <span>Member's name</span>
+            <input type="text" value={customerName} onChange={(event) => setCustomerName(event.target.value)} />
+          </label>
+
+          <label className="field">
+            <span>Email (optional)</span>
+            <input type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} />
+          </label>
+
+          <div className="field">
+            <span>Books</span>
+            <ul className="basket-list">
+              {lines.map(({ bookId, quantity }) => (
+                <li key={bookId}>
+                  <span>
+                    <strong>{titleFor(bookId)}</strong>
+                  </span>
+                  <span className="qty-stepper">
+                    <button
+                      type="button"
+                      className="ghost icon-btn"
+                      onClick={() =>
+                        quantity <= 1
+                          ? setLines((previous) => previous.filter((line) => line.bookId !== bookId))
+                          : changeQuantity(bookId, -1)
+                      }
+                      aria-label={quantity <= 1 ? `Remove ${titleFor(bookId)}` : `One fewer ${titleFor(bookId)}`}
+                    >
+                      {quantity <= 1 ? '×' : '−'}
+                    </button>
+                    <output aria-label="Copies">{quantity}</output>
+                    <button
+                      type="button"
+                      className="ghost icon-btn"
+                      onClick={() => changeQuantity(bookId, 1)}
+                      disabled={quantity >= maxQuantityFor(bookId)}
+                      aria-label={`One more ${titleFor(bookId)}`}
+                    >
+                      +
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <label className="field">
+            <span>Add a book</span>
+            <select
+              value=""
+              onChange={(event) => {
+                const bookId = event.target.value
+                if (bookId) {
+                  setLines((previous) => [...previous, { bookId, quantity: 1 }])
+                }
+              }}
+              disabled={bookIds.length >= MAX_BOOKS_PER_ORDER || addableBooks.length === 0}
+            >
+              <option value="">{addableBooks.length === 0 ? 'No other books in stock' : 'Choose a book...'}</option>
+              {addableBooks.map((book) => (
+                <option key={book.id} value={book.id}>
+                  {book.title} ({formatCurrency(book.price)})
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {paidPence(order) > 0 && (
+            <p className="panel-note">
+              {formatCurrency(order.amountPaid ?? 0)} already paid stays on this order. The balance updates after saving.
+            </p>
+          )}
+          {error && <div className="error-banner">{error}</div>}
+
+          <div className="reservation-actions">
+            <button type="submit" disabled={mutation.isPending}>
+              {mutation.isPending ? 'Saving...' : 'Save changes'}
+            </button>
+            <button type="button" className="ghost" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  )
 }
 
 export function ReservationsPage() {
   const toast = useToast()
   const queryClient = useQueryClient()
-  const [nowTick, setNowTick] = useState(() => Date.now())
-  const [statusFilter, setStatusFilter] = useState<ReservationStatus>('ACTIVE')
+  const [filter, setFilter] = useState<OrderFilter>('open')
+  const [search, setSearch] = useState('')
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const [paymentDialog, setPaymentDialog] = useState<PaymentDialogState | null>(null)
+  const [editingOrder, setEditingOrder] = useState<Reservation | null>(null)
+
   const catalogQuery = useQuery({ queryKey: ['catalog'], queryFn: listCatalog })
-  const reservationsQuery = useQuery({
-    queryKey: ['reservations', statusFilter],
-    queryFn: () => listReservationsByStatus(statusFilter),
+  const ordersQuery = useQuery({
+    queryKey: ['reservations'],
+    queryFn: listReservations,
     refetchInterval: RESERVATION_REFRESH_MS,
-    refetchIntervalInBackground: true,
-  })
-  const [editingReservation, setEditingReservation] = useState<Reservation | null>(null)
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNowTick(Date.now())
-    }, 1000)
-
-    return () => {
-      window.clearInterval(timer)
-    }
-  }, [])
-
-  const nextRefreshAt = reservationsQuery.dataUpdatedAt > 0 ? reservationsQuery.dataUpdatedAt + RESERVATION_REFRESH_MS : 0
-  const countdownSeconds = Math.max(0, Math.ceil((nextRefreshAt - nowTick) / 1000))
-
-  const catalogOptions = useMemo(
-    () =>
-      (catalogQuery.data ?? []).map((book) => {
-        const id = String(book.bookId ?? book.id ?? '')
-        const title = String(book.title ?? 'Untitled')
-        const author = String(book.author ?? 'Unknown author')
-        return {
-          id,
-          title,
-          label: `${title} - ${author} (#${id})`,
-        }
-      }),
-    [catalogQuery.data],
-  )
-
-  const titleByBookId = useMemo(() => new Map(catalogOptions.map((option) => [option.id, option.title])), [catalogOptions])
-  const labelByBookId = useMemo(() => new Map(catalogOptions.map((option) => [option.id, option.label])), [catalogOptions])
-
-  const resolveBookId = (rawValue: string): string => {
-    const value = rawValue.trim()
-    if (!value) {
-      return ''
-    }
-
-    const byLabel = catalogOptions.find((option) => option.label === value)
-    if (byLabel) {
-      return byLabel.id
-    }
-
-    const idMatch = value.match(/\(#([^\)]+)\)$/)
-    if (idMatch) {
-      return idMatch[1].trim()
-    }
-
-    const byId = catalogOptions.find((option) => option.id === value)
-    if (byId) {
-      return byId.id
-    }
-
-    const normalized = value.toLowerCase()
-    const titleMatches = catalogOptions.filter((option) => option.title.toLowerCase() === normalized)
-    if (titleMatches.length === 1) {
-      return titleMatches[0].id
-    }
-
-    return ''
-  }
-
-  const editForm = useForm<UpdateReservationAdminSchema>({
-    resolver: zodResolver(updateReservationAdminSchema),
-    defaultValues: {
-      customerName: '',
-      customerEmail: '',
-      reservationHours: 24,
-      bookIds: [''],
-    },
   })
 
-  const editBookIds = useWatch({ control: editForm.control, name: 'bookIds' }) ?? ['']
-  const [editBookSearchTerms, setEditBookSearchTerms] = useState<string[]>([''])
+  const orders = useMemo(() => ordersQuery.data ?? [], [ordersQuery.data])
 
-  const getEditSearchTerm = (index: number) => editBookSearchTerms[index] ?? ''
+  const counts = useMemo(() => {
+    const result = {} as Record<OrderFilter, number>
+    for (const { value } of FILTERS) {
+      result[value] = orders.filter((order) => matchesFilter(order, value)).length
+    }
+    return result
+  }, [orders])
 
-  const setEditSearchTerm = (index: number, value: string) => {
-    setEditBookSearchTerms((previous) => {
-      const next = [...previous]
-      while (next.length <= index) {
-        next.push('')
+  const totals = useMemo(() => {
+    let toCollect = 0
+    let depositsHeld = 0
+    let owed = 0
+
+    for (const order of orders) {
+      const balance = balancePence(order)
+      if (balance < 0) {
+        owed += -balance
+      } else if (order.status === 'ACTIVE') {
+        toCollect += balance
+        depositsHeld += paidPence(order)
       }
-      next[index] = value
-      return next
-    })
-  }
-
-  const setEditBookIdAtIndex = (index: number, value: string) => {
-    editForm.setValue(`bookIds.${index}`, value, {
-      shouldValidate: true,
-      shouldDirty: true,
-    })
-  }
-
-  const handleEditBookSearchChange = (index: number, rawValue: string) => {
-    setEditSearchTerm(index, rawValue)
-    setEditBookIdAtIndex(index, resolveBookId(rawValue))
-  }
-
-  useEffect(() => {
-    if (!editingReservation) {
-      return
     }
 
-    const ids = (editingReservation.items ?? []).map((item) => item.bookId).filter(Boolean)
+    return { toCollect, depositsHeld, owed }
+  }, [orders])
 
-    editForm.reset({
-      customerName: String(editingReservation.customerName ?? ''),
-      customerEmail: String(editingReservation.customerEmail ?? ''),
-      reservationHours: 24,
-      bookIds: ids.length > 0 ? ids : [''],
+  const filteredOrders = useMemo(() => {
+    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+
+    return orders.filter((order) => {
+      // Searching for a member looks across every order, whatever tab is selected.
+      if (words.length === 0) {
+        return matchesFilter(order, filter)
+      }
+
+      const haystack = [
+        order.customerName,
+        order.customerEmail,
+        order.reservationNo,
+        ...(order.items ?? []).map((item) => item.title),
+      ]
+        .map((value) => String(value ?? '').toLowerCase())
+        .join(' ')
+
+      return words.every((word) => haystack.includes(word))
     })
-    setEditBookSearchTerms(ids.length > 0 ? ids.map((id) => labelByBookId.get(String(id)) ?? '') : [''])
-  }, [editForm, editingReservation, labelByBookId])
+  }, [filter, orders, search])
 
-  const editMutation = useMutation({
-    mutationFn: async (values: UpdateReservationAdminSchema) => {
-      const reservationNo = String(editingReservation?.reservationNo ?? '')
-      return updateReservationAdmin(reservationNo, values)
-    },
-    onSuccess: async () => {
-      toast.success('Order updated.')
-      setEditingReservation(null)
-      await queryClient.invalidateQueries({ queryKey: ['reservations'] })
-    },
-    onError: (error) => {
-      toast.error(error.message)
-    },
-  })
+  const refreshAll = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['reservations'] }),
+      queryClient.invalidateQueries({ queryKey: ['catalog'] }),
+    ])
+  }
 
   const completeMutation = useMutation({
     mutationFn: completeReservation,
     onSuccess: async () => {
-      toast.success('Payment handover recorded successfully.')
-      await queryClient.invalidateQueries({ queryKey: ['reservations'] })
+      toast.success('Order completed.')
+      await refreshAll()
     },
-    onError: (error) => {
-      toast.error(error.message)
-    },
+    onError: (error) => toast.error(error.message),
   })
 
+  const cancelMutation = useMutation({
+    mutationFn: cancelReservation,
+    onSuccess: async () => {
+      toast.success('Order cancelled. Books are back in stock.')
+      await refreshAll()
+    },
+    onError: (error) => toast.error(error.message),
+  })
+
+  const confirmCancel = (order: Reservation) => {
+    const paid = paidPence(order)
+    const message =
+      paid > 0
+        ? `Cancel this order for ${String(order.customerName ?? '')}? They have paid ${formatCurrency(fromPence(paid))}, which will show as owed to them until refunded.`
+        : `Cancel this order for ${String(order.customerName ?? '')}? The books go back into stock.`
+
+    if (window.confirm(message)) {
+      cancelMutation.mutate(String(order.reservationNo ?? ''))
+    }
+  }
+
+  const isSearching = search.trim().length > 0
+  const isBusy = completeMutation.isPending || cancelMutation.isPending
+
   return (
-    <div className="panel-grid">
-      <section className="panel">
-        <h2>Orders</h2>
-        <p className="panel-note">Track orders, then record payment handover when customers collect books.</p>
-        <p className="panel-note refresh-note">
-          {reservationsQuery.isFetching
-            ? 'Refreshing orders...'
-            : nextRefreshAt > 0
-              ? `Auto-refresh in ${countdownSeconds}s`
-              : 'Waiting for first sync...'}
-        </p>
-
-        <div className="reservation-actions">
-          <Link className="button-link reservation-btn reservation-top-btn reservation-top-btn-active" to="/admin/reservations/new">
-            Create New Order
-          </Link>
-          <label className="field reservation-filter-field">
-            <span>Status Filter</span>
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value as ReservationStatus)}
-              aria-label="Filter orders by status"
-            >
-              {RESERVATION_STATUS_OPTIONS.map((status) => (
-                <option key={status} value={status}>
-                  {status}
-                </option>
-              ))}
-            </select>
-            <small>{'\u00a0'}</small>
-          </label>
+    <section className="panel orders-panel">
+      <div className="orders-header">
+        <div>
+          <h2>Orders &amp; Balances</h2>
+          <p className="panel-note">Look up a member to see what they have paid and what is still owed.</p>
         </div>
+        <Link className="button-link" to="/admin/sell">
+          + New sale
+        </Link>
+      </div>
 
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Order</th>
-                <th>Customer</th>
-                <th>Items</th>
-                <th>Total</th>
-                <th>Status</th>
-                <th>PaymentReceived By</th>
-                <th>Created</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(reservationsQuery.data ?? []).length === 0 && (
-                <tr>
-                  <td colSpan={8}>No orders found.</td>
-                </tr>
+      <div className="report-stat-grid">
+        <article className="report-stat-card tone-warn">
+          <span className="report-stat-label">Still to collect</span>
+          <strong>{formatCurrency(fromPence(totals.toCollect))}</strong>
+        </article>
+        <article className="report-stat-card">
+          <span className="report-stat-label">Deposits held</span>
+          <strong>{formatCurrency(fromPence(totals.depositsHeld))}</strong>
+        </article>
+        <article className="report-stat-card tone-info">
+          <span className="report-stat-label">Owed to members</span>
+          <strong>{formatCurrency(fromPence(totals.owed))}</strong>
+        </article>
+      </div>
+
+      <div className="orders-search">
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value)
+            setVisibleCount(PAGE_SIZE)
+          }}
+          placeholder="Search member name, order number or book"
+          aria-label="Search orders"
+        />
+        <button type="button" className="ghost" onClick={() => ordersQuery.refetch()} disabled={ordersQuery.isFetching}>
+          {ordersQuery.isFetching ? '...' : 'Refresh'}
+        </button>
+      </div>
+
+      <div className="filter-chips" role="tablist" aria-label="Order filters">
+        {FILTERS.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="tab"
+            aria-selected={!isSearching && filter === option.value}
+            className={`filter-chip${!isSearching && filter === option.value ? ' active' : ''}`}
+            onClick={() => {
+              setFilter(option.value)
+              setSearch('')
+              setVisibleCount(PAGE_SIZE)
+            }}
+          >
+            {option.label} <span className="chip-count">{counts[option.value] ?? 0}</span>
+          </button>
+        ))}
+      </div>
+
+      {isSearching && (
+        <p className="panel-note">
+          {filteredOrders.length} {filteredOrders.length === 1 ? 'order' : 'orders'} matching "{search.trim()}" across all
+          statuses.
+        </p>
+      )}
+      {ordersQuery.isError && <div className="error-banner">Could not load orders: {ordersQuery.error.message}</div>}
+      {ordersQuery.isLoading && <p className="panel-note">Loading orders...</p>}
+      {ordersQuery.isSuccess && filteredOrders.length === 0 && <p className="empty-state">No orders here.</p>}
+
+      <div className="order-cards">
+        {filteredOrders.slice(0, visibleCount).map((order, index) => {
+          const reservationNo = String(order.reservationNo ?? `order-${index}`)
+          const status = String(order.status ?? '')
+          const balance = balancePence(order)
+          const isActive = status === 'ACTIVE'
+          const expiryText = getExpiryText(order)
+          const payments = order.payments ?? []
+
+          return (
+            <article className="order-card" key={reservationNo}>
+              <header className="order-card-head">
+                <div>
+                  <h3>{String(order.customerName ?? '-')}</h3>
+                  <small>
+                    {reservationNo} · {formatDateTime(order.createdAt)}
+                  </small>
+                </div>
+                <span className={statusClassName(status)}>{statusLabel(status)}</span>
+              </header>
+
+              <MoneyStatus order={order} />
+
+              <ul className="order-items">
+                {(order.items ?? []).map((item) => {
+                  const quantity = itemQuantity(item)
+
+                  return (
+                    <li key={item.bookId}>
+                      <span>
+                        {quantity > 1 && <strong className="qty-tag">{quantity} ×</strong>} {String(item.title ?? item.bookId)}
+                      </span>
+                      <span>{formatCurrency(item.lineTotal ?? toPence(item.unitPrice) * quantity / 100)}</span>
+                    </li>
+                  )
+                })}
+                <li className="order-items-total">
+                  <span>Total</span>
+                  <span>{formatCurrency(order.totalCost ?? 0)}</span>
+                </li>
+              </ul>
+
+              {expiryText && <p className="expiry-note">{expiryText}</p>}
+
+              {payments.length > 0 && (
+                <details className="payment-history">
+                  <summary>
+                    {payments.length} {payments.length === 1 ? 'payment' : 'payments'} recorded
+                  </summary>
+                  <ul>
+                    {payments.map((payment, paymentIndex) => (
+                      <li key={payment.id ?? paymentIndex}>
+                        <span>
+                          {formatDateTime(payment.createdAt)} · {String(payment.receivedBy ?? '-')}
+                          {payment.note ? ` · ${payment.note}` : ''}
+                        </span>
+                        <strong className={toPence(payment.amount) < 0 ? 'refund' : ''}>
+                          {formatCurrency(payment.amount ?? 0)}
+                        </strong>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
 
-              {(reservationsQuery.data ?? []).slice(0, 20).map((reservation, index) => {
-                const reservationNo = String(reservation.reservationNo ?? `reservation-${index + 1}`)
-                const customerName = String(reservation.customerName ?? '-')
-                const status = String(reservation.status ?? 'Pending')
-                const createdAt = reservation.createdAt ? new Date(String(reservation.createdAt)).toLocaleString() : '-'
-                const expiryText = getExpiryText(reservation.expiresAt)
-                const totalCost = formatCurrency(reservation.totalCost)
-                const paymentReceivedBy = String(reservation.paymentReceivedBy ?? '-')
-                const itemsSummary = (reservation.items ?? [])
-                  .map((item) => {
-                    const label = item.title ? String(item.title) : titleByBookId.get(item.bookId) ?? item.bookId
-                    const itemCost = item.unitPrice === undefined ? '' : ` (${formatCurrency(item.unitPrice, '')})`
-                    return `${label}${itemCost}`
-                  })
-                  .join(', ')
-
-                const reservationNoText = String(reservation.reservationNo ?? '')
-                const canEdit = status === 'ACTIVE'
-
-                return (
-                  <tr key={reservationNo}>
-                    <td>{reservationNo}</td>
-                    <td>
-                      <strong>{customerName}</strong>
-                      <small>{String(reservation.customerEmail ?? '-')}</small>
-                    </td>
-                    <td>{itemsSummary || '-'}</td>
-                    <td>{totalCost}</td>
-                    <td>
-                      <span className={statusClassName(status)}>{status}</span>
-                      <small className="expiry-note">{expiryText}</small>
-                    </td>
-                    <td>{paymentReceivedBy}</td>
-                    <td>{createdAt}</td>
-                    <td>
-                      <div className="reservation-row-actions">
-                        <button
-                          type="button"
-                          className="ghost reservation-btn"
-                          onClick={() => setEditingReservation(reservation)}
-                          disabled={!canEdit}
-                          title={!canEdit ? 'Only active orders can be edited before payment handover.' : undefined}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="reservation-btn"
-                          onClick={() => completeMutation.mutate(reservationNoText)}
-                          disabled={!canEdit || completeMutation.isPending}
-                          title={!canEdit ? 'Payment handover can only be recorded for active orders.' : undefined}
-                        >
-                          Record Payment Handover
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {editingReservation && (
-          <div className="modal-backdrop" role="presentation" onClick={() => setEditingReservation(null)}>
-            <section
-              className="panel modal-panel"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Edit order"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <h2>Edit Order</h2>
-              <p className="panel-note">Update customer details, books, or hold duration for active order.</p>
-
-              <form
-                onSubmit={editForm.handleSubmit((values) =>
-                  editMutation.mutate({
-                    ...values,
-                    customerEmail: values.customerEmail?.trim() ? values.customerEmail.trim() : undefined,
-                  }),
+              <div className="order-card-actions">
+                {isActive && balance > 0 && (
+                  <button type="button" onClick={() => setPaymentDialog({ order, kind: 'payment' })} disabled={isBusy}>
+                    Take payment
+                  </button>
                 )}
-              >
-                <label className="field">
-                  <span>Customer Name</span>
-                  <input type="text" {...editForm.register('customerName')} />
-                  <small>{editForm.formState.errors.customerName?.message ?? '\u00a0'}</small>
-                </label>
-
-                <label className="field">
-                  <span>Customer Email (optional)</span>
-                  <input type="email" {...editForm.register('customerEmail')} />
-                  <small>{editForm.formState.errors.customerEmail?.message ?? '\u00a0'}</small>
-                </label>
-
-                <label className="field">
-                  <span>Order Hold Hours (optional)</span>
-                  <input type="number" min={1} step="1" {...editForm.register('reservationHours', { valueAsNumber: true })} />
-                  <small>{editForm.formState.errors.reservationHours?.message ?? '\u00a0'}</small>
-                </label>
-
-                <div className="line-items">
-                  {editBookIds.map((_, index) => (
-                    <div className="line-item" key={`edit-book-${index}`}>
-                      <label className="field">
-                        <span>Book</span>
-                        <input
-                          type="text"
-                          list="admin-edit-order-book-options"
-                          placeholder="Search by title or author"
-                          value={getEditSearchTerm(index)}
-                          onChange={(event) => handleEditBookSearchChange(index, event.target.value)}
-                        />
-                        <small>{editForm.formState.errors.bookIds?.[index]?.message ?? '\u00a0'}</small>
-                      </label>
-
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => {
-                          if (editBookIds.length <= 1) {
-                            return
-                          }
-                          editForm.setValue(
-                            'bookIds',
-                            editBookIds.filter((_, i) => i !== index),
-                            { shouldValidate: true, shouldDirty: true },
-                          )
-                          setEditBookSearchTerms((previous) => previous.filter((_, i) => i !== index))
-                        }}
-                        disabled={editBookIds.length === 1}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => {
-                    editForm.setValue('bookIds', [...editBookIds, ''], {
-                      shouldValidate: true,
-                      shouldDirty: true,
-                    })
-                    setEditBookSearchTerms((previous) => [...previous, ''])
-                  }}
-                  disabled={editBookIds.length >= 5}
-                >
-                  Add Another Book
-                </button>
-
-                <datalist id="admin-edit-order-book-options">
-                  {catalogOptions.map((option) => (
-                    <option key={option.id} value={option.label} />
-                  ))}
-                </datalist>
-
-                <div className="reservation-actions">
-                  <button type="submit" disabled={editMutation.isPending}>
-                    {editMutation.isPending ? 'Saving...' : 'Save Changes'}
+                {isActive && balance <= 0 && (
+                  <button type="button" onClick={() => completeMutation.mutate(reservationNo)} disabled={isBusy}>
+                    Mark collected
                   </button>
-                  <button type="button" className="ghost" onClick={() => setEditingReservation(null)}>
-                    Cancel
+                )}
+                {balance < 0 && (
+                  <button
+                    type="button"
+                    className={isActive ? 'ghost' : ''}
+                    onClick={() => setPaymentDialog({ order, kind: 'refund' })}
+                    disabled={isBusy}
+                  >
+                    Refund {formatCurrency(fromPence(-balance))}
                   </button>
-                </div>
-                {editMutation.isError && <div className="error-banner">{editMutation.error.message}</div>}
-              </form>
-            </section>
-          </div>
-        )}
-      </section>
-    </div>
+                )}
+                {isActive && (
+                  <>
+                    <button type="button" className="ghost" onClick={() => setEditingOrder(order)} disabled={isBusy}>
+                      Edit
+                    </button>
+                    <button type="button" className="ghost danger" onClick={() => confirmCancel(order)} disabled={isBusy}>
+                      Cancel order
+                    </button>
+                  </>
+                )}
+              </div>
+            </article>
+          )
+        })}
+      </div>
+
+      {filteredOrders.length > visibleCount && (
+        <button type="button" className="ghost show-more" onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}>
+          Show more ({filteredOrders.length - visibleCount} hidden)
+        </button>
+      )}
+
+      {paymentDialog && <PaymentDialog state={paymentDialog} onClose={() => setPaymentDialog(null)} />}
+      {editingOrder && (
+        <EditOrderDialog order={editingOrder} catalog={catalogQuery.data ?? []} onClose={() => setEditingOrder(null)} />
+      )}
+    </section>
   )
 }

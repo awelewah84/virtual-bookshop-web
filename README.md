@@ -88,25 +88,19 @@ Without this rewrite, direct URL entry or browser refresh on nested pages will r
 
 ## Current Features
 
-- Route-based pages using React Router
-- Server-state caching and invalidation via TanStack Query
-- Overview dashboard with health and high-level stats
-- Catalog page with filter/sort table and schema-validated create form
-- Reservation page with user-friendly line-item form (add/remove books)
-- Admin stock page for direct stock updates and restock request creation
+- Public book collection with self-service reservations
+- Quick Sale screen for stewards: tap books, then take full payment, a deposit, or reserve only
+- Orders & Balances: search a member to see what they paid, what is left to complete, or what the bookshop owes them; take payments and record refunds
+- Books (catalogue, Excel stock upload, thumbnails), Stock, Reports (sales, cash taken, stock overview) and Staff Users
+- Responsive layout: bottom tab bar and card layouts on phones, two-column layouts on tablets and desktops
 
 ## Routes
 
-- /
-- /catalog
-- /reservations
+- / (public book collection)
+- /login
+- /admin/sell
+- /admin/reservations
+- /admin/catalog
 - /admin/stock
-
-## Suggested Upgrade Paths
-
-If you want to grow this into a larger production app, consider adding:
-
-- React Router for dedicated pages
-- TanStack Query for caching and request state
-- Zod for request and response validation
-- Playwright for end-to-end UI tests
+- /admin/reconciliation
+- /admin/staff-users

@@ -34,7 +34,7 @@ export const createPublicReservationSchema = z.object({
 export const updateReservationAdminSchema = z.object({
   customerName: z.string().min(2, 'Customer name is required'),
   customerEmail: optionalEmailSchema,
-  bookIds: z.array(z.string().min(1, 'Select a book')).min(1, 'At least one book is required').max(5, 'Maximum 5 books'),
+  bookIds: z.array(z.string().min(1, 'Select a book')).min(1, 'At least one book is required').max(30, 'Maximum 30 books'),
   reservationHours: z.number().positive('Hours must be greater than 0').optional(),
 })
 
@@ -44,9 +44,9 @@ export const updateStockSchema = z.object({
 })
 
 export const createRestockSchema = z.object({
+  customerName: z.string().trim().min(2, "Enter the member's name"),
+  customerEmail: optionalEmailSchema,
   bookId: z.string().min(1, 'Select a book'),
-  quantity: z.number().int().min(1, 'Quantity must be at least 1'),
-  reason: z.string().max(120).optional(),
 })
 
 export type CreateBookSchema = z.infer<typeof createBookSchema>

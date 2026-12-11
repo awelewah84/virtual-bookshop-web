@@ -1,6 +1,13 @@
 import { Fragment, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { exportSalesSummaryCsv, exportStockSalesOverviewCsv, getSalesSummary, getStockSalesOverview, listStaffUsers } from '../lib/api'
+import {
+  exportSalesSummaryCsv,
+  exportStockSalesOverviewCsv,
+  getCashSummary,
+  getSalesSummary,
+  getStockSalesOverview,
+  listStaffUsers,
+} from '../lib/api'
 import { useToast } from '../hooks/useToast'
 import { formatCurrency } from '../lib/currency'
 import type { Reservation, SalesSummaryByStaffRow, SalesSummaryRow } from '../types/api'
@@ -303,7 +310,11 @@ export function AdminReconciliationPage() {
             {rows.map((reservation, reservationIndex) => {
               const reservationNo = String(reservation.reservationNo ?? `reservation-${reservationIndex + 1}`)
               const itemTitles = (Array.isArray(reservation.items) ? reservation.items : [])
-                .map((item) => String(item.title ?? '').trim())
+                .map((item) => {
+                  const title = String(item.title ?? '').trim()
+                  const quantity = typeof item.quantity === 'number' ? item.quantity : 1
+                  return title && quantity > 1 ? `${quantity} × ${title}` : title
+                })
                 .filter(Boolean)
 
               return (
@@ -351,6 +362,12 @@ export function AdminReconciliationPage() {
 
       return mergeSalesSummaryRows(groupedRows, filters.from, filters.to, normalizedSelectedStaffIds)
     },
+  })
+
+  // Cash actually taken (deposits included). With several staff ticked it shows everyone, broken down per person.
+  const cashQuery = useQuery({
+    queryKey: ['cash-summary', filters.from ?? '', filters.to ?? '', filters.paymentReceivedBy ?? ''],
+    queryFn: () => getCashSummary(filters),
   })
 
   const stockOverviewQuery = useQuery({
@@ -580,6 +597,68 @@ export function AdminReconciliationPage() {
           {staffUsersQuery.isError && <div className="error-banner">Unable to load staff list: {staffUsersQuery.error.message}</div>}
 
           {summaryQuery.isError && <div className="error-banner">{summaryQuery.error.message}</div>}
+
+          <h3>Cash taken</h3>
+          <p className="panel-note">
+            Money received in this date range, including deposits on orders that are not completed yet. Gross Sales below only
+            counts fully paid orders.
+          </p>
+
+          {cashQuery.isError && <div className="error-banner">{cashQuery.error.message}</div>}
+
+          <div className="report-stat-grid">
+            <article className="report-stat-card">
+              <span className="report-stat-label">Cash received</span>
+              <strong>{formatCurrency(toSafeNumber(cashQuery.data?.cashReceived))}</strong>
+            </article>
+            <article className="report-stat-card">
+              <span className="report-stat-label">Refunds given</span>
+              <strong>{formatCurrency(toSafeNumber(cashQuery.data?.refundsGiven))}</strong>
+            </article>
+            <article className="report-stat-card tone-good">
+              <span className="report-stat-label">Net cash</span>
+              <strong>{formatCurrency(toSafeNumber(cashQuery.data?.netCash))}</strong>
+            </article>
+            <article className="report-stat-card">
+              <span className="report-stat-label">Deposits held now</span>
+              <strong>{formatCurrency(toSafeNumber(cashQuery.data?.depositsHeld))}</strong>
+            </article>
+            <article className="report-stat-card tone-warn">
+              <span className="report-stat-label">Balances to collect</span>
+              <strong>{formatCurrency(toSafeNumber(cashQuery.data?.balancesToCollect))}</strong>
+            </article>
+            <article className="report-stat-card tone-info">
+              <span className="report-stat-label">Owed to members</span>
+              <strong>{formatCurrency(toSafeNumber(cashQuery.data?.owedToCustomers))}</strong>
+            </article>
+          </div>
+
+          {(cashQuery.data?.byStaff ?? []).length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Received by</th>
+                    <th>Cash received</th>
+                    <th>Refunds given</th>
+                    <th>Net cash</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(cashQuery.data?.byStaff ?? []).map((row) => (
+                    <tr key={String(row.staffId)}>
+                      <td>{String(row.displayName ?? row.staffId ?? '-')}</td>
+                      <td>{formatCurrency(toSafeNumber(row.cashReceived))}</td>
+                      <td>{formatCurrency(toSafeNumber(row.refundsGiven))}</td>
+                      <td>{formatCurrency(toSafeNumber(row.netCash))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <h3>Completed sales</h3>
 
           <div className="table-wrap">
             <table>

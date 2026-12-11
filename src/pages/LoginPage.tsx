@@ -16,7 +16,7 @@ export function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const state = location.state as LocationState | null
-  const target = state?.from ?? '/admin/catalog'
+  const target = state?.from ?? '/admin/sell'
 
   if (isAuthenticated) {
     return <Navigate to={target} replace />
@@ -24,8 +24,8 @@ export function LoginPage() {
 
   return (
     <section className="panel login-panel">
-      <h2>Login</h2>
-      <p className="panel-note">Sign in to access protected admin endpoints.</p>
+      <h2>Staff Login</h2>
+      <p className="panel-note">Sign in to sell books and manage orders.</p>
 
       <form
         onSubmit={async (event) => {
@@ -44,7 +44,14 @@ export function LoginPage() {
       >
         <label className="field">
           <span>Staff ID</span>
-          <input value={staffId} onChange={(event) => setStaffId(event.target.value)} required />
+          <input
+            value={staffId}
+            onChange={(event) => setStaffId(event.target.value)}
+            autoCapitalize="none"
+            autoCorrect="off"
+            autoComplete="username"
+            required
+          />
           <small>{'\u00a0'}</small>
         </label>
 
@@ -52,6 +59,7 @@ export function LoginPage() {
           <span>Password or PIN</span>
           <input
             type="password"
+            autoComplete="current-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             required

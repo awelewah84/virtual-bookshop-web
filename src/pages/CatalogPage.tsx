@@ -25,10 +25,6 @@ const bookFieldMeta: Array<{ name: keyof CreateBookSchema; label: string; type: 
   { name: 'stock', label: 'Initial Stock', type: 'number' },
 ]
 
-function asText(value: unknown): string {
-  return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-}
-
 export function CatalogPage() {
   const queryClient = useQueryClient()
   const toast = useToast()
@@ -132,11 +128,11 @@ export function CatalogPage() {
     <>
       <section className="stats-grid">
         <article>
-          <h2>API Health</h2>
+          <h2>Server</h2>
           <p>
             {healthQuery.isLoading && 'Checking...'}
-            {healthQuery.isError && `Error: ${healthQuery.error.message}`}
-            {healthQuery.isSuccess && asText(healthQuery.data)}
+            {healthQuery.isError && 'Offline'}
+            {healthQuery.isSuccess && 'Online'}
           </p>
         </article>
         <article>
@@ -145,7 +141,7 @@ export function CatalogPage() {
         </article>
         <article>
           <h2>Orders</h2>
-          <p>{reservationsQuery.data?.length ?? 0} active</p>
+          <p>{(reservationsQuery.data ?? []).filter((order) => order.status === 'ACTIVE').length} open</p>
         </article>
         <article>
           <h2>Restock Requests</h2>
@@ -303,7 +299,7 @@ export function CatalogPage() {
             <div className="catalog-detail-header">
               <div>
                 <h2>Add New Book</h2>
-                <p className="panel-note">Schema-validated form aligned to the catalog create payload.</p>
+                <p className="panel-note">Add a single title. Use the Excel upload for a full list.</p>
               </div>
               <button type="button" className="ghost" onClick={() => setIsCreateOpen(false)}>
                 Close

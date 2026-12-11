@@ -109,7 +109,9 @@ export function PublicCatalogPage() {
     <div className="public-catalog-order-layout">
       <section className="panel">
         <h2>Book Collection</h2>
-        <p className="panel-note">Tap the plus icon to add books to your order.</p>
+        <p className="panel-note">
+          Reserve your books here and cut the waiting time at collection. Tap the plus icon to add a book to your order.
+        </p>
 
         <div className="catalog-public-toolbar">
           <input
@@ -179,7 +181,7 @@ export function PublicCatalogPage() {
         </div>
       </section>
 
-      <section className="panel">
+      <section className="panel" id="your-order">
         <h2>Your Order</h2>
         <p className="panel-note">Enter your details, review selected books, and place order.</p>
 
@@ -244,6 +246,19 @@ export function PublicCatalogPage() {
           {createMutation.isError && <div className="error-banner">{createMutation.error.message}</div>}
         </form>
       </section>
+
+      {selectedBookIds.length > 0 && (
+        <button
+          type="button"
+          className="mobile-basket-bar"
+          onClick={() => document.getElementById('your-order')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        >
+          <span>
+            {selectedBookIds.length} {selectedBookIds.length === 1 ? 'book' : 'books'} selected
+          </span>
+          <strong>Place order ↓</strong>
+        </button>
+      )}
     </div>
   )
 }

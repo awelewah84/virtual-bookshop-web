@@ -7,8 +7,8 @@ import { CatalogPage } from './pages/CatalogPage'
 import { LoginPage } from './pages/LoginPage'
 import { PublicCatalogPage } from './pages/PublicCatalogPage'
 import { PublicReservePage } from './pages/PublicReservePage'
-import { ReservationCreatePage } from './pages/ReservationCreatePage'
 import { ReservationsPage } from './pages/ReservationsPage'
+import { SellPage } from './pages/SellPage'
 import { StaffUsersPage } from './pages/StaffUsersPage'
 
 function App() {
@@ -21,10 +21,11 @@ function App() {
         <Route path="login" element={<LoginPage />} />
 
         <Route element={<ProtectedRoute />}>
-          <Route path="admin" element={<Navigate to="/admin/catalog" replace />} />
+          <Route path="admin" element={<Navigate to="/admin/sell" replace />} />
+          <Route path="admin/sell" element={<SellPage />} />
           <Route path="admin/catalog" element={<CatalogPage />} />
           <Route path="admin/reservations" element={<ReservationsPage />} />
-          <Route path="admin/reservations/new" element={<ReservationCreatePage />} />
+          <Route path="admin/reservations/new" element={<Navigate to="/admin/sell" replace />} />
           <Route path="admin/stock" element={<AdminStockPage />} />
           <Route path="admin/reconciliation" element={<AdminReconciliationPage />} />
           <Route path="admin/staff-users" element={<StaffUsersPage />} />

@@ -18,10 +18,36 @@ export interface ReservationItem {
   reservationId?: string
   bookId: string
   title?: string
+  /** Copies of this title on the order. */
+  quantity?: number
   unitPrice?: number
+  /** unitPrice x quantity. */
+  lineTotal?: number
+}
+
+export interface OrderLineInput {
+  bookId: string
+  quantity: number
+}
+
+export type PaymentState = 'UNPAID' | 'DEPOSIT_PAID' | 'SETTLED' | 'OWED_TO_CUSTOMER'
+
+export interface ReservationPayment {
+  id?: string
+  /** Negative for a refund. */
+  amount?: number
+  receivedBy?: string
+  note?: string | null
+  createdAt?: string
 }
 
 export interface Reservation extends ApiRecord {
+  /** Net money received so far. */
+  amountPaid?: number
+  /** Positive: member still owes this. Negative: the bookshop owes the member. */
+  balanceDue?: number
+  paymentState?: PaymentState
+  payments?: ReservationPayment[]
   id?: string
   reservationNo?: string
   customerName?: string
@@ -36,12 +62,15 @@ export interface Reservation extends ApiRecord {
 }
 
 export interface RestockRequest extends ApiRecord {
-  requestNo?: string
-  bookId?: string
-  quantity?: number
-  reason?: string
+  id?: string
+  customerName?: string
+  customerEmail?: string | null
+  bookTitle?: string
+  author?: string | null
+  bookId?: string | null
   status?: string
   createdAt?: string
+  notifiedAt?: string | null
 }
 
 export interface CreateBookInput {
@@ -67,17 +96,52 @@ export interface CreateReservationInput {
   reservationHours?: number
 }
 
+export interface QuickSaleInput {
+  customerName?: string
+  customerEmail?: string
+  items: OrderLineInput[]
+  amountPaid: number
+  note?: string
+}
+
+export interface RecordPaymentInput {
+  /** Negative to record a refund. */
+  amount: number
+  note?: string
+}
+
+export interface CashSummaryStaffRow {
+  staffId?: string
+  displayName?: string
+  cashReceived?: number
+  refundsGiven?: number
+  netCash?: number
+}
+
+export interface CashSummary {
+  cashReceived?: number
+  refundsGiven?: number
+  netCash?: number
+  byStaff?: CashSummaryStaffRow[]
+  depositsHeld?: number
+  balancesToCollect?: number
+  owedToCustomers?: number
+}
+
 export interface UpdateReservationAdminInput {
   customerName?: string
   customerEmail?: string
   bookIds?: string[]
+  items?: OrderLineInput[]
   reservationHours?: number
 }
 
 export interface CreateRestockRequestInput {
-  bookId: string
-  quantity: number
-  reason?: string
+  customerName: string
+  customerEmail?: string
+  bookTitle: string
+  author?: string
+  bookId?: string
 }
 
 export interface UpdateStockInput {
@@ -177,6 +241,7 @@ export interface SalesSummaryResponse extends ApiRecord {
     paymentReceivedBy?: string | null
   }
   totals?: SalesSummaryTotals
+  cash?: CashSummary
   byDay?: SalesSummaryDailyRow[]
   byStaff?: SalesSummaryStaffAggregateRow[]
 }
