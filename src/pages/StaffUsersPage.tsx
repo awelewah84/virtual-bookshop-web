@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { RowActionsMenu } from '../components/RowActionsMenu'
 import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import {
@@ -113,11 +114,12 @@ export function StaffUsersPage() {
       )}
 
       {canAdmin && (
-      <section className="panel">
+      <section className="panel panel-span-full">
         <h2>Create Staff User</h2>
         <p className="panel-note">Staff sell and take payments. Admin and Super can also reload stock and clear reports.</p>
 
         <form
+          className="staff-create-form"
           onSubmit={(event) => {
             event.preventDefault()
             const firstName = newFirstName.trim()
@@ -134,38 +136,45 @@ export function StaffUsersPage() {
           }}
         >
           <label className="field">
-            <span>First Name</span>
-            <input value={newFirstName} onChange={(event) => setNewFirstName(event.target.value)} required />
-            <small>{'\u00a0'}</small>
+            <span>First name</span>
+            <input
+              value={newFirstName}
+              autoComplete="off"
+              onChange={(event) => setNewFirstName(event.target.value)}
+              required
+            />
           </label>
 
           <label className="field">
-            <span>Last Name</span>
-            <input value={newLastName} onChange={(event) => setNewLastName(event.target.value)} />
-            <small>{'\u00a0'}</small>
+            <span>Last name</span>
+            <input value={newLastName} autoComplete="off" onChange={(event) => setNewLastName(event.target.value)} />
           </label>
 
           <label className="field">
             <span>Staff ID</span>
-            <input value={newStaffId} onChange={(event) => setNewStaffId(event.target.value)} required />
-            <small>{'\u00a0'}</small>
+            <input
+              value={newStaffId}
+              autoComplete="off"
+              placeholder="e.g. j.smith"
+              onChange={(event) => setNewStaffId(event.target.value)}
+              required
+            />
           </label>
 
           <label className="field">
-            <span>Password</span>
+            <span>Password or PIN</span>
             <input
               type="password"
+              autoComplete="new-password"
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
               required
             />
-            <small>{'\u00a0'}</small>
           </label>
 
-          <label className="field">
+          <label className="field staff-create-email">
             <span>Email (optional)</span>
-            <input type="email" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} />
-            <small>{'\u00a0'}</small>
+            <input type="email" autoComplete="off" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} />
           </label>
 
           <label className="field">
@@ -177,13 +186,15 @@ export function StaffUsersPage() {
                 </option>
               ))}
             </select>
-            <small>{'\u00a0'}</small>
           </label>
 
-          <button type="submit" disabled={createMutation.isPending}>
+          <button type="submit" className="staff-create-submit" disabled={createMutation.isPending}>
             {createMutation.isPending ? 'Creating...' : 'Create User'}
           </button>
         </form>
+        <p className="panel-note staff-create-hint">
+          Password: a PIN of at least 6 digits, or at least 8 characters with letters and numbers.
+        </p>
       </section>
       )}
 
@@ -203,7 +214,7 @@ export function StaffUsersPage() {
                 <th>Role</th>
                 <th>Status</th>
                 <th>Last Login</th>
-                {canAdmin && <th>Actions</th>}
+                {canAdmin && <th className="staff-actions-head"><span className="sr-only">Actions</span></th>}
               </tr>
             </thead>
             <tbody>
@@ -235,49 +246,41 @@ export function StaffUsersPage() {
                     <td>{lastLogin}</td>
                     {canAdmin && (
                     <td className="staff-actions">
-                      {!mayManage && <small>Super only</small>}
-                      {mayManage && (
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() => {
-                            updateMutation.reset()
-                            setEditing({ user, staffId, firstName, lastName, email: String(user.email ?? ''), role })
-                          }}
-                        >
-                          Edit
-                        </button>
-                      )}{' '}
-                      {mayManage && (
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() => {
-                            resetMutation.reset()
-                            setResetPassword('')
-                            setResetting({ staffId, name: displayName })
-                          }}
-                        >
-                          Reset password
-                        </button>
-                      )}{' '}
-                      {!mayManage ? null : isActive ? (
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() => deactivateMutation.mutate(staffId)}
-                          disabled={deactivateMutation.isPending}
-                        >
-                          Deactivate
-                        </button>
+                      {mayManage ? (
+                        <RowActionsMenu
+                          label={`Actions for ${staffId}`}
+                          actions={[
+                            {
+                              label: 'Edit details',
+                              onSelect: () => {
+                                updateMutation.reset()
+                                setEditing({ user, staffId, firstName, lastName, email: String(user.email ?? ''), role })
+                              },
+                            },
+                            {
+                              label: 'Reset password',
+                              onSelect: () => {
+                                resetMutation.reset()
+                                setResetPassword('')
+                                setResetting({ staffId, name: displayName })
+                              },
+                            },
+                            isActive
+                              ? {
+                                  label: 'Deactivate',
+                                  danger: true,
+                                  disabled: deactivateMutation.isPending,
+                                  onSelect: () => deactivateMutation.mutate(staffId),
+                                }
+                              : {
+                                  label: 'Activate',
+                                  disabled: activateMutation.isPending,
+                                  onSelect: () => activateMutation.mutate(staffId),
+                                },
+                          ]}
+                        />
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => activateMutation.mutate(staffId)}
-                          disabled={activateMutation.isPending}
-                        >
-                          Activate
-                        </button>
+                        <small>Super only</small>
                       )}
                     </td>
                     )}

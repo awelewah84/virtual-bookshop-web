@@ -87,6 +87,8 @@ export interface CreateBookInput {
 export interface UpdateBookInput {
   title?: string
   author?: string
+  /** Blank clears it. */
+  category?: string
   price?: number
   stock?: number
   thumbnail?: File | null
