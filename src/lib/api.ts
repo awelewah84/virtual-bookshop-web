@@ -163,6 +163,9 @@ export async function updateBook(bookId: string, payload: UpdateBookInput): Prom
   const body = new FormData()
   appendIfPresent(body, 'title', payload.title)
   appendIfPresent(body, 'author', payload.author)
+  if (payload.category !== undefined) {
+    body.append('category', payload.category)
+  }
   appendIfPresent(body, 'price', payload.price)
   appendIfPresent(body, 'stock', payload.stock)
 

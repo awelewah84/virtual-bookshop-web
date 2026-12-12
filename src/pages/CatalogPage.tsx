@@ -11,12 +11,11 @@ import {
   listReservations,
   listRestockRequests,
   updateBook,
-  updateBookStock,
 } from '../lib/api'
-import { formatCurrency } from '../lib/currency'
 import { createBookSchema, type CreateBookSchema } from '../lib/schemas'
 import { BookTable } from '../components/BookTable'
 import { useAuth } from '../hooks/useAuth'
+import { BookEditForm } from '../components/BookEditForm'
 import { BookThumbnail } from '../components/BookThumbnail'
 import { BulkCoverDialog } from '../components/BulkCoverDialog'
 import { StoreCoverPanel } from '../components/StoreCoverPanel'
@@ -36,7 +35,6 @@ export function CatalogPage() {
   const reservationsQuery = useQuery({ queryKey: ['reservations'], queryFn: listReservations })
   const restockQuery = useQuery({ queryKey: ['restock'], queryFn: listRestockRequests })
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null)
-  const [stockDraft, setStockDraft] = useState<number>(0)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [createThumbnail, setCreateThumbnail] = useState<File | null>(null)
   const [updateThumbnail, setUpdateThumbnail] = useState<File | null>(null)
@@ -77,17 +75,6 @@ export function CatalogPage() {
       setCreateThumbnail(null)
       setIsCreateOpen(false)
       toast.success('Book created successfully.')
-      await queryClient.invalidateQueries({ queryKey: ['catalog'] })
-    },
-    onError: (error) => {
-      toast.error(error.message)
-    },
-  })
-
-  const updateStockMutation = useMutation({
-    mutationFn: async (payload: { bookId: string; stock: number }) => updateBookStock(payload.bookId, { stock: payload.stock }),
-    onSuccess: async () => {
-      toast.success('Book stock updated.')
       await queryClient.invalidateQueries({ queryKey: ['catalog'] })
     },
     onError: (error) => {
@@ -142,12 +129,6 @@ export function CatalogPage() {
   const onSelectBook = (bookId: string) => {
     setSelectedBookId(bookId)
 
-    const matchedBook = (catalogQuery.data ?? []).find((book) => {
-      const id = String(book.bookId ?? book.id ?? '')
-      return id === bookId
-    })
-
-    setStockDraft(typeof matchedBook?.stock === 'number' ? matchedBook.stock : 0)
     setUpdateThumbnail(null)
   }
 
@@ -216,57 +197,7 @@ export function CatalogPage() {
               maxTitleLength={68}
             />
 
-            <dl className="detail-list">
-              <div>
-                <dt>Title</dt>
-                <dd>{String(selectedBook.title ?? 'Untitled')}</dd>
-              </div>
-              <div>
-                <dt>Author</dt>
-                <dd>{String(selectedBook.author ?? 'Unknown')}</dd>
-              </div>
-              <div>
-                <dt>Book ID</dt>
-                <dd className="detail-id-value">{selectedId}</dd>
-              </div>
-              <div>
-                <dt>Price</dt>
-                <dd>{formatCurrency(selectedBook.price)}</dd>
-              </div>
-              <div>
-                <dt>Stock</dt>
-                <dd>{typeof selectedBook.stock === 'number' ? selectedBook.stock : '-'}</dd>
-              </div>
-            </dl>
-
-            <form
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (!selectedId) {
-                  return
-                }
-
-                updateStockMutation.mutate({ bookId: selectedId, stock: stockDraft })
-              }}
-            >
-              <label className="field">
-                <span>Update Stock</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={stockDraft}
-                  onChange={(event) => setStockDraft(Number(event.target.value))}
-                />
-                <small>&nbsp;</small>
-              </label>
-
-              <button type="submit" disabled={updateStockMutation.isPending}>
-                {updateStockMutation.isPending ? 'Updating...' : 'Update'}
-              </button>
-
-              {updateStockMutation.isSuccess && <div className="success-banner">Stock updated successfully.</div>}
-              {updateStockMutation.isError && <div className="error-banner">{updateStockMutation.error.message}</div>}
-            </form>
+            <BookEditForm key={`edit-${selectedId}`} bookId={selectedId} book={selectedBook} />
 
             <StoreCoverPanel
               key={selectedId}
