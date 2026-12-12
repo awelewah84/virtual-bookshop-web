@@ -267,3 +267,25 @@ export interface StockSalesOverviewResponse extends ApiRecord {
   totals?: StockSalesOverviewTotals
   books?: StockSalesOverviewBook[]
 }
+
+export interface SalesArchive {
+  id?: string
+  label?: string
+  archivedAt?: string
+  archivedBy?: string
+  ordersCount?: number
+  paidOrdersCount?: number
+  itemsCount?: number
+  grossSales?: number
+  netCash?: number
+  openOrdersClosed?: number
+}
+
+export interface SalesClearPreview {
+  ordersCount: number
+  paidOrdersCount: number
+  openOrdersCount: number
+  depositsHeld: number
+  paymentsCount: number
+  restockRequestsCount: number
+}

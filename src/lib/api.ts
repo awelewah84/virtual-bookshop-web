@@ -3,6 +3,8 @@ import type {
   CashSummary,
   QuickSaleInput,
   RecordPaymentInput,
+  SalesArchive,
+  SalesClearPreview,
   CreateStaffUserInput,
   CreateBookInput,
   CreateReservationInput,
@@ -27,7 +29,7 @@ import type {
   UpdateBookInput,
   UpdateStockInput,
 } from '../types/api'
-import { requestJson, resolveList } from './http'
+import { readErrorMessage, requestJson, resolveList } from './http'
 import { API_BASE_URL } from './env'
 import { getAccessToken } from '../auth/authStorage'
 
@@ -245,20 +247,73 @@ export interface CatalogImportResult {
   message?: string
   imported?: number
   updated?: number
+  removed?: number
+  totalTitles?: number
+  totalCopies?: number
 }
 
-export async function importCatalogFromExcel(file: File, sheetName?: string): Promise<CatalogImportResult> {
+/** `replace` makes the catalogue match the file exactly: titles not in the file are removed. */
+export async function importCatalogFromExcel(
+  file: File,
+  options: { sheetName?: string; replace?: boolean } = {},
+): Promise<CatalogImportResult> {
   const body = new FormData()
   body.append('file', file)
 
-  if (sheetName && sheetName.trim().length > 0) {
-    body.append('sheetName', sheetName.trim())
+  if (options.sheetName && options.sheetName.trim().length > 0) {
+    body.append('sheetName', options.sheetName.trim())
+  }
+
+  if (options.replace) {
+    body.append('replace', 'true')
   }
 
   return requestJson<CatalogImportResult>('/api/catalog/import/excel', {
     method: 'POST',
     body,
   })
+}
+
+export async function getSalesClearPreview(): Promise<SalesClearPreview> {
+  const data = await requestJson<Partial<SalesClearPreview>>('/api/reports/clear-preview')
+
+  return {
+    ordersCount: data.ordersCount ?? 0,
+    paidOrdersCount: data.paidOrdersCount ?? 0,
+    openOrdersCount: data.openOrdersCount ?? 0,
+    depositsHeld: data.depositsHeld ?? 0,
+    paymentsCount: data.paymentsCount ?? 0,
+    restockRequestsCount: data.restockRequestsCount ?? 0,
+  }
+}
+
+/** Saves a dated copy of all orders, payments and stock figures, then clears them. */
+export async function archiveAndClearSales(label: string): Promise<SalesArchive> {
+  const result = await requestJson<{ data?: SalesArchive }>('/api/reports/archive-and-clear', {
+    method: 'POST',
+    body: JSON.stringify({ confirm: true, label: label.trim() || undefined }),
+  })
+  return result.data ?? {}
+}
+
+export async function listSalesArchives(): Promise<SalesArchive[]> {
+  const data = await requestJson<unknown>('/api/reports/archives')
+  return resolveList<SalesArchive>(data)
+}
+
+export async function exportSalesArchiveCsv(archiveId: string): Promise<{ blob: Blob; filename: string }> {
+  const token = getAccessToken()
+  const response = await fetch(`${API_BASE_URL}/api/reports/archives/${encodeURIComponent(archiveId)}.csv`, {
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  })
+
+  if (!response.ok) {
+    throw new Error(readErrorMessage(await response.text()) || `Request failed with status ${response.status}`)
+  }
+
+  return { blob: await response.blob(), filename: `sales-archive-${archiveId}.csv` }
 }
 
 function makeQueryString(filters?: SalesSummaryFilters): string {

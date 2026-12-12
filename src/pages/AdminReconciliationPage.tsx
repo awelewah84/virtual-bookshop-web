@@ -8,11 +8,13 @@ import {
   getStockSalesOverview,
   listStaffUsers,
 } from '../lib/api'
+import { ClearReportDialog } from '../components/ClearReportDialog'
+import { SalesArchivesPanel } from '../components/SalesArchivesPanel'
 import { useToast } from '../hooks/useToast'
 import { formatCurrency } from '../lib/currency'
 import type { Reservation, SalesSummaryByStaffRow, SalesSummaryRow } from '../types/api'
 
-type ReportTab = 'sales' | 'stock-overview'
+type ReportTab = 'sales' | 'stock-overview' | 'archives'
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10)
@@ -207,6 +209,7 @@ export function AdminReconciliationPage() {
   const [isExporting, setIsExporting] = useState(false)
   const [isExportingStockOverview, setIsExportingStockOverview] = useState(false)
   const [expandedDays, setExpandedDays] = useState<string[]>([])
+  const [isClearOpen, setIsClearOpen] = useState(false)
 
   const staffUsersQuery = useQuery({ queryKey: ['staff-users'], queryFn: listStaffUsers })
 
@@ -467,7 +470,22 @@ export function AdminReconciliationPage() {
         >
           Stock Sales Overview
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'archives'}
+          className={`report-tab${activeTab === 'archives' ? ' active' : ''}`}
+          onClick={() => setActiveTab('archives')}
+        >
+          Archives
+        </button>
+        <button type="button" className="ghost danger report-clear-btn" onClick={() => setIsClearOpen(true)}>
+          Clear previous report
+        </button>
       </div>
+
+      {isClearOpen && <ClearReportDialog onClose={() => setIsClearOpen(false)} />}
+      {activeTab === 'archives' && <SalesArchivesPanel />}
 
       {activeTab === 'sales' && (
         <>

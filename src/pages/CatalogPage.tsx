@@ -38,6 +38,9 @@ export function CatalogPage() {
   const [createThumbnail, setCreateThumbnail] = useState<File | null>(null)
   const [updateThumbnail, setUpdateThumbnail] = useState<File | null>(null)
   const excelInputRef = useRef<HTMLInputElement | null>(null)
+  const [isReloadOpen, setIsReloadOpen] = useState(false)
+  const [reloadFile, setReloadFile] = useState<File | null>(null)
+  const [replaceAll, setReplaceAll] = useState(false)
 
   const selectedBook = useMemo(() => {
     if (!selectedBookId) {
@@ -98,17 +101,31 @@ export function CatalogPage() {
   })
 
   const importCatalogMutation = useMutation({
-    mutationFn: async (file: File) => importCatalogFromExcel(file),
+    mutationFn: async (payload: { file: File; replace: boolean }) =>
+      importCatalogFromExcel(payload.file, { replace: payload.replace }),
     onSuccess: async (result) => {
-      const imported = typeof result.imported === 'number' ? result.imported : 0
-      const updated = typeof result.updated === 'number' ? result.updated : 0
-      toast.success(`Excel import complete. Imported: ${imported}, Updated: ${updated}.`)
-      await queryClient.invalidateQueries({ queryKey: ['catalog'] })
-    },
-    onError: (error) => {
-      toast.error(error.message)
+      const parts = [`${result.imported ?? 0} added`, `${result.updated ?? 0} updated`]
+      if (result.removed) {
+        parts.push(`${result.removed} removed`)
+      }
+      toast.success(`Stock loaded: ${parts.join(', ')}. ${result.totalTitles ?? 0} titles, ${result.totalCopies ?? 0} copies.`)
+      setIsReloadOpen(false)
+      setReloadFile(null)
+      setReplaceAll(false)
+      setSelectedBookId(null)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['catalog'] }),
+        queryClient.invalidateQueries({ queryKey: ['restock'] }),
+      ])
     },
   })
+
+  const closeReload = () => {
+    setIsReloadOpen(false)
+    setReloadFile(null)
+    setReplaceAll(false)
+    importCatalogMutation.reset()
+  }
 
   const selectedId = selectedBook ? String(selectedBook.bookId ?? selectedBook.id ?? '') : ''
 
@@ -161,29 +178,8 @@ export function CatalogPage() {
             <p className="panel-note">Click any listing to inspect details and update stock.</p>
           </div>
           <div className="catalog-actions">
-            <input
-              ref={excelInputRef}
-              type="file"
-              accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (!file) {
-                  return
-                }
-
-                importCatalogMutation.mutate(file)
-                event.target.value = ''
-              }}
-              hidden
-            />
-
-            <button
-              type="button"
-              className="ghost"
-              onClick={() => excelInputRef.current?.click()}
-              disabled={importCatalogMutation.isPending}
-            >
-              {importCatalogMutation.isPending ? 'Uploading Excel...' : 'Upload Stock (Excel)'}
+            <button type="button" className="ghost" onClick={() => setIsReloadOpen(true)}>
+              Reload stock from Excel
             </button>
 
             <button type="button" onClick={() => setIsCreateOpen(true)}>
@@ -286,6 +282,75 @@ export function CatalogPage() {
           </>
         )}
         </section>
+
+        {isReloadOpen && (
+          <div className="modal-backdrop" role="presentation" onClick={closeReload}>
+            <section
+              className="panel modal-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Reload stock from Excel"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <h2>Reload stock from Excel</h2>
+              <p className="panel-note">
+                Uses the first sheet. Columns: <strong>title</strong>, <strong>author</strong>, category,{' '}
+                <strong>stock</strong> (or quantity) and <strong>price</strong>. A blank price keeps the price the book
+                already has. The whole file is checked first, so a bad row loads nothing.
+              </p>
+
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (reloadFile) {
+                    importCatalogMutation.mutate({ file: reloadFile, replace: replaceAll })
+                  }
+                }}
+              >
+                <label className="field">
+                  <span>Excel file (.xlsx)</span>
+                  <input
+                    ref={excelInputRef}
+                    type="file"
+                    accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                    onChange={(event) => {
+                      setReloadFile(event.target.files?.[0] ?? null)
+                      importCatalogMutation.reset()
+                    }}
+                  />
+                </label>
+
+                <label className="check-row">
+                  <input type="checkbox" checked={replaceAll} onChange={(event) => setReplaceAll(event.target.checked)} />
+                  <span>
+                    Replace all books
+                    <small>
+                      Removes every title that is not in this file. Use for a new service, after clearing the previous
+                      report.
+                    </small>
+                  </span>
+                </label>
+
+                {!replaceAll && (
+                  <p className="panel-note">
+                    Titles in the file are added or updated (stock is set to the file's number). Other titles are left
+                    alone.
+                  </p>
+                )}
+                {importCatalogMutation.isError && <div className="error-banner">{importCatalogMutation.error.message}</div>}
+
+                <div className="reservation-actions">
+                  <button type="submit" disabled={!reloadFile || importCatalogMutation.isPending}>
+                    {importCatalogMutation.isPending ? 'Loading...' : replaceAll ? 'Replace all books' : 'Load stock'}
+                  </button>
+                  <button type="button" className="ghost" onClick={closeReload}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
 
         {isCreateOpen && (
           <div className="modal-backdrop" role="presentation" onClick={() => setIsCreateOpen(false)}>
