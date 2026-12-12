@@ -12,6 +12,8 @@ export interface Book extends ApiRecord {
   stock?: number
   thumbnailUrl?: string
   storeUrl?: string | null
+  /** Set once the book has a cover image. */
+  thumbnailUpdatedAt?: string | null
 }
 
 export interface ReservationItem {

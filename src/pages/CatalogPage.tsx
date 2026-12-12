@@ -17,6 +17,7 @@ import { formatCurrency } from '../lib/currency'
 import { createBookSchema, type CreateBookSchema } from '../lib/schemas'
 import { BookTable } from '../components/BookTable'
 import { BookThumbnail } from '../components/BookThumbnail'
+import { BulkCoverDialog } from '../components/BulkCoverDialog'
 import { StoreCoverPanel } from '../components/StoreCoverPanel'
 
 const bookFieldMeta: Array<{ name: keyof CreateBookSchema; label: string; type: string }> = [
@@ -42,6 +43,8 @@ export function CatalogPage() {
   const [isReloadOpen, setIsReloadOpen] = useState(false)
   const [reloadFile, setReloadFile] = useState<File | null>(null)
   const [replaceAll, setReplaceAll] = useState(false)
+  const [fetchCoversAfter, setFetchCoversAfter] = useState(true)
+  const [bulkCovers, setBulkCovers] = useState<'closed' | 'open' | 'auto'>('closed')
 
   const selectedBook = useMemo(() => {
     if (!selectedBookId) {
@@ -118,6 +121,9 @@ export function CatalogPage() {
         queryClient.invalidateQueries({ queryKey: ['catalog'] }),
         queryClient.invalidateQueries({ queryKey: ['restock'] }),
       ])
+      if (fetchCoversAfter) {
+        setBulkCovers('auto')
+      }
     },
   })
 
@@ -181,6 +187,10 @@ export function CatalogPage() {
           <div className="catalog-actions">
             <button type="button" className="ghost" onClick={() => setIsReloadOpen(true)}>
               Reload stock from Excel
+            </button>
+
+            <button type="button" className="ghost" onClick={() => setBulkCovers('open')}>
+              Fetch all covers
             </button>
 
             <button type="button" onClick={() => setIsCreateOpen(true)}>
@@ -291,6 +301,18 @@ export function CatalogPage() {
         )}
         </section>
 
+        {bulkCovers !== 'closed' && (
+          <BulkCoverDialog
+            books={catalogQuery.data ?? []}
+            autoStart={bulkCovers === 'auto'}
+            onChooseBook={(bookId) => {
+              setBulkCovers('closed')
+              onSelectBook(bookId)
+            }}
+            onClose={() => setBulkCovers('closed')}
+          />
+        )}
+
         {isReloadOpen && (
           <div className="modal-backdrop" role="presentation" onClick={closeReload}>
             <section
@@ -336,6 +358,18 @@ export function CatalogPage() {
                       Removes every title that is not in this file. Use for a new service, after clearing the previous
                       report.
                     </small>
+                  </span>
+                </label>
+
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={fetchCoversAfter}
+                    onChange={(event) => setFetchCoversAfter(event.target.checked)}
+                  />
+                  <span>
+                    Then fetch cover images
+                    <small>Loads covers from the online store for books whose title matches exactly.</small>
                   </span>
                 </label>
 

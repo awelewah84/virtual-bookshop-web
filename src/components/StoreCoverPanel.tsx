@@ -62,7 +62,7 @@ export function StoreCoverPanel({ bookId, bookTitle, storeUrl }: Props) {
       <h3>Cover from the online store</h3>
 
       <div className="store-cover-actions">
-        <button type="button" onClick={() => mutation.mutate({ key: 'title' })} disabled={busy}>
+        <button type="button" className="fetch-one-cover" onClick={() => mutation.mutate({ key: 'title' })} disabled={busy}>
           {busy && pendingKey === 'title' ? 'Searching...' : 'Fetch cover image'}
         </button>
         {storeUrl && (
