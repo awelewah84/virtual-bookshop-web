@@ -162,13 +162,18 @@ export interface StaffLoginResponse extends ApiRecord {
   tokenType?: string
   expiresInSeconds?: number
   message?: string
+  staff?: StaffUser
 }
+
+export type StaffRole = 'SUPER' | 'ADMIN' | 'STAFF'
 
 export interface StaffUser extends ApiRecord {
   id?: string
   staffId?: string
   firstName?: string
   lastName?: string
+  email?: string | null
+  role?: StaffRole
   isActive?: boolean
   lastLogin?: string | null
   createdAt?: string
@@ -181,6 +186,15 @@ export interface CreateStaffUserInput {
   staffId: string
   password?: string
   pin?: string
+  email?: string
+  role?: StaffRole
+}
+
+export interface UpdateStaffUserInput {
+  firstName?: string
+  lastName?: string
+  email?: string
+  role?: StaffRole
 }
 
 export interface ResetStaffPasswordInput {

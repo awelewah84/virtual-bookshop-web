@@ -95,7 +95,7 @@ export function BulkCoverDialog({ books, autoStart = false, onChooseBook, onClos
   return (
     <div className="modal-backdrop" role="presentation">
       <section className="panel modal-panel" role="dialog" aria-modal="true" aria-label="Fetch cover images">
-        <h2>Fetch cover images</h2>
+        <h2>{phase === 'running' ? 'Fetching cover images...' : 'Fetch cover images'}</h2>
 
         {total === 0 ? (
           <p className="empty-state">Every book already has a cover.</p>
@@ -130,7 +130,9 @@ export function BulkCoverDialog({ books, autoStart = false, onChooseBook, onClos
 
             {phase === 'running' && (
               <p className="panel-note" aria-live="polite">
-                Looking up: {current || '...'} Keep this window open.
+                Fetching: <strong>{current || '...'}</strong>
+                <br />
+                Keep this window open until it finishes.
               </p>
             )}
 
