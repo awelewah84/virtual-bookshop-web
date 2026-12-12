@@ -10,6 +10,7 @@ import {
 } from '../lib/api'
 import { ClearReportDialog } from '../components/ClearReportDialog'
 import { SalesArchivesPanel } from '../components/SalesArchivesPanel'
+import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import { formatCurrency } from '../lib/currency'
 import type { Reservation, SalesSummaryByStaffRow, SalesSummaryRow } from '../types/api'
@@ -210,6 +211,7 @@ export function AdminReconciliationPage() {
   const [isExportingStockOverview, setIsExportingStockOverview] = useState(false)
   const [expandedDays, setExpandedDays] = useState<string[]>([])
   const [isClearOpen, setIsClearOpen] = useState(false)
+  const { canAdmin } = useAuth()
 
   const staffUsersQuery = useQuery({ queryKey: ['staff-users'], queryFn: listStaffUsers })
 
@@ -479,9 +481,11 @@ export function AdminReconciliationPage() {
         >
           Archives
         </button>
-        <button type="button" className="ghost danger report-clear-btn" onClick={() => setIsClearOpen(true)}>
-          Clear previous report
-        </button>
+        {canAdmin && (
+          <button type="button" className="ghost danger report-clear-btn" onClick={() => setIsClearOpen(true)}>
+            Clear previous report
+          </button>
+        )}
       </div>
 
       {isClearOpen && <ClearReportDialog onClose={() => setIsClearOpen(false)} />}

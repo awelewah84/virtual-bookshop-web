@@ -16,6 +16,7 @@ import {
 import { formatCurrency } from '../lib/currency'
 import { createBookSchema, type CreateBookSchema } from '../lib/schemas'
 import { BookTable } from '../components/BookTable'
+import { useAuth } from '../hooks/useAuth'
 import { BookThumbnail } from '../components/BookThumbnail'
 import { BulkCoverDialog } from '../components/BulkCoverDialog'
 import { StoreCoverPanel } from '../components/StoreCoverPanel'
@@ -41,6 +42,7 @@ export function CatalogPage() {
   const [updateThumbnail, setUpdateThumbnail] = useState<File | null>(null)
   const excelInputRef = useRef<HTMLInputElement | null>(null)
   const [isReloadOpen, setIsReloadOpen] = useState(false)
+  const { canAdmin } = useAuth()
   const [reloadFile, setReloadFile] = useState<File | null>(null)
   const [replaceAll, setReplaceAll] = useState(false)
   const [fetchCoversAfter, setFetchCoversAfter] = useState(true)
@@ -185,9 +187,11 @@ export function CatalogPage() {
             <p className="panel-note">Click any listing to inspect details and update stock.</p>
           </div>
           <div className="catalog-actions">
-            <button type="button" className="ghost" onClick={() => setIsReloadOpen(true)}>
-              Reload stock from Excel
-            </button>
+            {canAdmin && (
+              <button type="button" className="ghost" onClick={() => setIsReloadOpen(true)}>
+                Reload stock from Excel
+              </button>
+            )}
 
             <button type="button" className="ghost" onClick={() => setBulkCovers('open')}>
               Fetch all covers

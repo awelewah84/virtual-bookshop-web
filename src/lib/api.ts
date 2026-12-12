@@ -7,6 +7,7 @@ import type {
   SalesClearPreview,
   StoreCoverMatch,
   StoreCoverResult,
+  UpdateStaffUserInput,
   CreateStaffUserInput,
   CreateBookInput,
   CreateReservationInput,
@@ -82,6 +83,17 @@ function appendIfPresent(formData: FormData, key: string, value: unknown): void 
 export async function loginStaff(payload: StaffLoginInput): Promise<StaffLoginResponse> {
   return requestJson<StaffLoginResponse>('/api/staff/login', {
     method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function getMyStaffProfile(): Promise<StaffUser> {
+  return requestJson<StaffUser>('/api/staff/me')
+}
+
+export async function updateStaffUser(staffId: string, payload: UpdateStaffUserInput): Promise<unknown> {
+  return requestJson(`/api/staff/admin/users/${encodeURIComponent(staffId)}`, {
+    method: 'PATCH',
     body: JSON.stringify(payload),
   })
 }
