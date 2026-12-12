@@ -17,6 +17,7 @@ import { formatCurrency } from '../lib/currency'
 import { createBookSchema, type CreateBookSchema } from '../lib/schemas'
 import { BookTable } from '../components/BookTable'
 import { BookThumbnail } from '../components/BookThumbnail'
+import { StoreCoverPanel } from '../components/StoreCoverPanel'
 
 const bookFieldMeta: Array<{ name: keyof CreateBookSchema; label: string; type: string }> = [
   { name: 'title', label: 'Title', type: 'text' },
@@ -252,6 +253,13 @@ export function CatalogPage() {
               {updateStockMutation.isError && <div className="error-banner">{updateStockMutation.error.message}</div>}
             </form>
 
+            <StoreCoverPanel
+              key={selectedId}
+              bookId={selectedId}
+              bookTitle={String(selectedBook.title ?? '')}
+              storeUrl={typeof selectedBook.storeUrl === 'string' ? selectedBook.storeUrl : null}
+            />
+
             <form
               className="catalog-thumbnail-form"
               onSubmit={(event) => {
@@ -264,7 +272,7 @@ export function CatalogPage() {
               }}
             >
               <label className="field">
-                <span>Upload Thumbnail</span>
+                <span>Or upload your own image</span>
                 <input
                   type="file"
                   accept="image/*"

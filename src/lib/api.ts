@@ -5,6 +5,8 @@ import type {
   RecordPaymentInput,
   SalesArchive,
   SalesClearPreview,
+  StoreCoverMatch,
+  StoreCoverResult,
   CreateStaffUserInput,
   CreateBookInput,
   CreateReservationInput,
@@ -160,6 +162,34 @@ export async function updateBook(bookId: string, payload: UpdateBookInput): Prom
     method: 'PUT',
     body,
   })
+}
+
+/**
+ * Sets a book's cover from the main online store. With a product link that cover is used. With nothing (the book's
+ * title) or other words the store is searched: an exact title match is applied, otherwise the choices come back.
+ */
+export async function fetchStoreCover(
+  bookId: string,
+  options: { storeUrl?: string; query?: string } = {},
+): Promise<StoreCoverResult> {
+  const result = await requestJson<{
+    applied?: boolean
+    query?: string
+    match?: StoreCoverMatch
+    matches?: StoreCoverMatch[]
+    data?: { storeUrl?: string | null }
+  }>(`/api/catalog/${encodeURIComponent(bookId)}/store-cover`, {
+    method: 'POST',
+    body: JSON.stringify({ storeUrl: options.storeUrl || undefined, query: options.query || undefined }),
+  })
+
+  return {
+    applied: result.applied === true,
+    storeUrl: result.data?.storeUrl ?? null,
+    match: result.match,
+    query: result.query ?? '',
+    matches: Array.isArray(result.matches) ? result.matches : [],
+  }
 }
 
 export async function updateBookStock(bookId: string, payload: UpdateStockInput): Promise<unknown> {

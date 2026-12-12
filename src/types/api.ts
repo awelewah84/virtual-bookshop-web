@@ -11,6 +11,7 @@ export interface Book extends ApiRecord {
   price?: number
   stock?: number
   thumbnailUrl?: string
+  storeUrl?: string | null
 }
 
 export interface ReservationItem {
@@ -288,4 +289,22 @@ export interface SalesClearPreview {
   depositsHeld: number
   paymentsCount: number
   restockRequestsCount: number
+}
+
+export interface StoreCoverMatch {
+  title: string
+  storeUrl: string
+  imageUrl: string
+  previewUrl: string
+  kind: 'book' | 'audio'
+  exact: boolean
+}
+
+export interface StoreCoverResult {
+  applied: boolean
+  /** The book's saved store link, when a cover was applied. */
+  storeUrl?: string | null
+  match?: StoreCoverMatch
+  query: string
+  matches: StoreCoverMatch[]
 }
