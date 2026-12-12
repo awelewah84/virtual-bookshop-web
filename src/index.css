@@ -2000,6 +2000,25 @@ th {
   color: var(--accent-strong);
 }
 
+.staff-actions {
+  white-space: nowrap;
+}
+
+.staff-actions button {
+  margin: 0.15rem 0.15rem 0.15rem 0;
+}
+
+.staff-detail-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0.8rem;
+}
+
+@media (max-width: 760px) {
+  .staff-actions {
+    white-space: normal;
+  }
+}
+
 .staff-email {
   overflow-wrap: anywhere;
 }
