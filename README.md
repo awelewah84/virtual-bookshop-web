@@ -104,3 +104,10 @@ Without this rewrite, direct URL entry or browser refresh on nested pages will r
 - /admin/stock
 - /admin/reconciliation
 - /admin/staff-users
+
+## Page addresses and refresh
+
+This is a single-page app, so the host has to answer every page address (for example `/admin/catalog`) with `index.html`.
+
+- The build writes a copy of `index.html` at each page address (see `PAGE_ROUTES` in `vite.config.ts`), plus `404.html`. A refresh or a direct link therefore works on any static host with no extra settings. Add new routes to that list.
+- `render.yaml` also declares a rewrite of `/*` to `/index.html`. It only takes effect if the Render service was created from the blueprint. Otherwise add it by hand: Render dashboard > the static site > Redirects/Rewrites > Source `/*`, Destination `/index.html`, Action Rewrite.
