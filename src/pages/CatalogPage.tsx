@@ -46,6 +46,7 @@ export function CatalogPage() {
   const [reloadFile, setReloadFile] = useState<File | null>(null)
   const [replaceAll, setReplaceAll] = useState(false)
   const [fetchCoversAfter, setFetchCoversAfter] = useState(true)
+  const [autoSearchBookId, setAutoSearchBookId] = useState('')
   const [bulkCovers, setBulkCovers] = useState<'closed' | 'open' | 'auto'>('closed')
 
   const selectedBook = useMemo(() => {
@@ -269,6 +270,7 @@ export function CatalogPage() {
 
             <StoreCoverPanel
               key={selectedId}
+              autoSearch={autoSearchBookId === selectedId}
               bookId={selectedId}
               bookTitle={String(selectedBook.title ?? '')}
               storeUrl={typeof selectedBook.storeUrl === 'string' ? selectedBook.storeUrl : null}
@@ -311,6 +313,7 @@ export function CatalogPage() {
             autoStart={bulkCovers === 'auto'}
             onChooseBook={(bookId) => {
               setBulkCovers('closed')
+              setAutoSearchBookId(bookId)
               onSelectBook(bookId)
             }}
             onClose={() => setBulkCovers('closed')}

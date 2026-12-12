@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useToast } from '../hooks/useToast'
 import { fetchStoreCover } from '../lib/api'
 import type { StoreCoverMatch } from '../types/api'
@@ -10,10 +10,12 @@ type Props = {
   bookId: string
   bookTitle: string
   storeUrl?: string | null
+  /** Search the store for this title as soon as the panel opens (used when arriving from the bulk list). */
+  autoSearch?: boolean
 }
 
 /** Finds a book's cover on the main online store: by its title, by other words, or from a pasted product link. */
-export function StoreCoverPanel({ bookId, bookTitle, storeUrl }: Props) {
+export function StoreCoverPanel({ bookId, bookTitle, storeUrl, autoSearch = false }: Props) {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [link, setLink] = useState(storeUrl ?? '')
@@ -42,6 +44,18 @@ export function StoreCoverPanel({ bookId, bookTitle, storeUrl }: Props) {
   })
 
   const busy = mutation.isPending
+  const sectionRef = useRef<HTMLElement | null>(null)
+  const autoRan = useRef(false)
+
+  useEffect(() => {
+    if (autoSearch && !autoRan.current) {
+      autoRan.current = true
+      mutation.mutate({ query: bookTitle.replace(/^\s*\d{1,3}\s*[.)]\s+/, ''), key: 'title' })
+      sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    // Runs once when the panel opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const submitLink = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -58,7 +72,7 @@ export function StoreCoverPanel({ bookId, bookTitle, storeUrl }: Props) {
   }
 
   return (
-    <section className="store-cover" aria-label="Cover image from the online store">
+    <section className="store-cover" aria-label="Cover image from the online store" ref={sectionRef}>
       <h3>Cover from the online store</h3>
 
       <div className="store-cover-actions">

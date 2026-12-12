@@ -1949,21 +1949,40 @@ th {
 .bulk-cover-list {
   display: grid;
   gap: 0.4rem;
-  max-height: 38vh;
+  max-height: 52vh;
   margin: 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
 }
 
-.bulk-cover-list button {
+.bulk-cover-item {
   display: grid;
-  justify-items: start;
-  justify-content: stretch;
-  width: 100%;
-  height: auto;
-  text-align: left;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  min-width: 0;
+}
+
+.bulk-cover-item > strong {
+  overflow-wrap: anywhere;
+}
+
+.link-button {
+  justify-self: start;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-strong);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .bulk-cover-list small {
