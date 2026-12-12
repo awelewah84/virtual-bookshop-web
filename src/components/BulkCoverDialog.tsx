@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { fetchStoreCover } from '../lib/api'
-import type { Book } from '../types/api'
+import { useToast } from '../hooks/useToast'
+import type { Book, StoreCoverMatch } from '../types/api'
 
 type Props = {
   books: Book[]
@@ -11,7 +12,7 @@ type Props = {
   onClose: () => void
 }
 
-type Outcome = { bookId: string; title: string; choices: number }
+type Outcome = { bookId: string; title: string; matches: StoreCoverMatch[] }
 
 const bookIdOf = (book: Book) => String(book.bookId ?? book.id ?? '')
 const hasCover = (book: Book) => Boolean(book.thumbnailUpdatedAt)
@@ -30,7 +31,29 @@ export function BulkCoverDialog({ books, autoStart = false, onChooseBook, onClos
   const [needChoice, setNeedChoice] = useState<Outcome[]>([])
   const [failed, setFailed] = useState<Array<{ title: string; reason: string }>>([])
   const [current, setCurrent] = useState('')
+  const [applying, setApplying] = useState('')
+  const toast = useToast()
   const stopRef = useRef(false)
+
+  // Picking a cover for a listed book, without leaving this window.
+  const choose = async (item: Outcome, match: StoreCoverMatch) => {
+    const key = `${item.bookId}|${match.storeUrl}`
+    setApplying(key)
+
+    try {
+      const result = await fetchStoreCover(item.bookId, { storeUrl: match.storeUrl })
+      if (!result.applied) {
+        throw new Error('That cover could not be loaded')
+      }
+      setNeedChoice((list) => list.filter((entry) => entry.bookId !== item.bookId))
+      setLoaded((count) => count + 1)
+      void queryClient.invalidateQueries({ queryKey: ['catalog'] })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'That cover could not be loaded')
+    } finally {
+      setApplying('')
+    }
+  }
   const startedRef = useRef(false)
 
   const run = async () => {
@@ -53,7 +76,7 @@ export function BulkCoverDialog({ books, autoStart = false, onChooseBook, onClos
         if (result.applied) {
           setLoaded((count) => count + 1)
         } else {
-          setNeedChoice((list) => [...list, { bookId: bookIdOf(book), title, choices: result.matches.length }])
+          setNeedChoice((list) => [...list, { bookId: bookIdOf(book), title, matches: result.matches }])
         }
       } catch (error) {
         setFailed((list) => [...list, { title, reason: error instanceof Error ? error.message : 'Failed' }])
@@ -145,17 +168,43 @@ export function BulkCoverDialog({ books, autoStart = false, onChooseBook, onClos
 
             {phase === 'done' && needChoice.length + failed.length > 0 && (
               <>
-                <p className="store-cover-choices-title">No exact match for these. Tap one to choose its cover:</p>
+                <p className="store-cover-choices-title">
+                  No exact match for these {needChoice.length + failed.length}. Pick the right cover for each:
+                </p>
                 <ul className="bulk-cover-list">
                   {needChoice.map((item) => (
-                    <li key={item.bookId}>
-                      <button type="button" className="ghost" onClick={() => onChooseBook(item.bookId)}>
-                        {item.title}
-                        <small>
-                          {item.choices === 0
-                            ? 'Nothing similar found'
-                            : `${item.choices} possible ${item.choices === 1 ? 'cover' : 'covers'}`}
-                        </small>
+                    <li key={item.bookId} className="bulk-cover-item">
+                      <strong>{item.title}</strong>
+
+                      {item.matches.length > 0 && (
+                        <ul className="store-cover-grid">
+                          {item.matches.map((match) => {
+                            const key = `${item.bookId}|${match.storeUrl}`
+                            return (
+                              <li key={match.storeUrl}>
+                                <img src={match.previewUrl} alt="" loading="lazy" />
+                                <span className="store-cover-name">
+                                  {match.title}
+                                  {match.kind === 'audio' && <small>Audio message</small>}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  disabled={applying !== ''}
+                                  onClick={() => void choose(item, match)}
+                                >
+                                  {applying === key ? 'Loading...' : 'Use this cover'}
+                                </button>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+
+                      <button type="button" className="link-button" onClick={() => onChooseBook(item.bookId)}>
+                        {item.matches.length === 0
+                          ? 'Nothing similar found. Open this book to search or paste a store link'
+                          : 'None of these? Open this book to search or paste a store link'}
                       </button>
                     </li>
                   ))}
@@ -167,6 +216,10 @@ export function BulkCoverDialog({ books, autoStart = false, onChooseBook, onClos
                   ))}
                 </ul>
               </>
+            )}
+
+            {phase === 'done' && total > 0 && needChoice.length + failed.length === 0 && (
+              <p className="panel-note">Every book in this run now has a cover.</p>
             )}
           </>
         )}
