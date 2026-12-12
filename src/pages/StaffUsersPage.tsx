@@ -13,6 +13,7 @@ import {
 import type { StaffRole, StaffUser } from '../types/api'
 
 const ROLE_LABELS: Record<StaffRole, string> = { SUPER: 'Super', ADMIN: 'Admin', STAFF: 'Staff' }
+const formatWhen = (value: unknown) => (value ? new Date(String(value)).toLocaleString('en-GB') : 'Never')
 const roleOf = (user: StaffUser): StaffRole => (user.role === 'SUPER' || user.role === 'ADMIN' ? user.role : 'STAFF')
 
 export function StaffUsersPage() {
@@ -26,11 +27,18 @@ export function StaffUsersPage() {
   const [newPassword, setNewPassword] = useState('')
   const [newEmail, setNewEmail] = useState('')
   const [newRole, setNewRole] = useState<StaffRole>('STAFF')
-  const [editing, setEditing] = useState<{ staffId: string; email: string; role: StaffRole } | null>(null)
+  const [editing, setEditing] = useState<{
+    user: StaffUser
+    staffId: string
+    firstName: string
+    lastName: string
+    email: string
+    role: StaffRole
+  } | null>(null)
+  const [resetting, setResetting] = useState<{ staffId: string; name: string } | null>(null)
   const { canAdmin, isSuper, profile } = useAuth()
   // Only a Super account can hand out or change the Super role.
   const roleChoices: StaffRole[] = isSuper ? ['STAFF', 'ADMIN', 'SUPER'] : ['STAFF', 'ADMIN']
-  const [resetStaffId, setResetStaffId] = useState('')
   const [resetPassword, setResetPassword] = useState('')
 
   const createMutation = useMutation({
@@ -49,8 +57,13 @@ export function StaffUsersPage() {
   })
 
   const updateMutation = useMutation({
-    mutationFn: async (payload: { staffId: string; email: string; role: StaffRole }) =>
-      updateStaffUser(payload.staffId, { email: payload.email, role: payload.role }),
+    mutationFn: async (payload: { staffId: string; firstName: string; lastName: string; email: string; role: StaffRole }) =>
+      updateStaffUser(payload.staffId, {
+        firstName: payload.firstName.trim(),
+        lastName: payload.lastName.trim(),
+        email: payload.email.trim(),
+        role: payload.role,
+      }),
     onSuccess: async () => {
       setEditing(null)
       toast.success('Staff user updated.')
@@ -61,13 +74,12 @@ export function StaffUsersPage() {
   const resetMutation = useMutation({
     mutationFn: async (payload: { staffId: string; password: string }) =>
       resetStaffUserPassword(payload.staffId, { password: payload.password }),
-    onSuccess: async () => {
-      setResetStaffId('')
+    onSuccess: async (_result, payload) => {
+      setResetting(null)
       setResetPassword('')
-      toast.success('Staff password reset.')
+      toast.success(`Password reset for ${payload.staffId}.`)
       await queryClient.invalidateQueries({ queryKey: ['staff-users'] })
     },
-    onError: (error) => toast.error(error.message),
   })
 
   const deactivateMutation = useMutation({
@@ -175,41 +187,6 @@ export function StaffUsersPage() {
       </section>
       )}
 
-      {canAdmin && (
-      <section className="panel">
-        <h2>Reset Staff Password</h2>
-        <p className="panel-note">Enter the staff ID and a new password or PIN.</p>
-
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            resetMutation.mutate({ staffId: resetStaffId, password: resetPassword })
-          }}
-        >
-          <label className="field">
-            <span>Staff ID</span>
-            <input value={resetStaffId} onChange={(event) => setResetStaffId(event.target.value)} required />
-            <small>{'\u00a0'}</small>
-          </label>
-
-          <label className="field">
-            <span>New Password</span>
-            <input
-              type="password"
-              value={resetPassword}
-              onChange={(event) => setResetPassword(event.target.value)}
-              required
-            />
-            <small>{'\u00a0'}</small>
-          </label>
-
-          <button type="submit" disabled={resetMutation.isPending}>
-            {resetMutation.isPending ? 'Updating...' : 'Reset Password'}
-          </button>
-        </form>
-      </section>
-      )}
-
       <section className="panel panel-span-full">
         <h2>Staff Users</h2>
         <p className="panel-note">Current staff directory and account status.</p>
@@ -257,7 +234,7 @@ export function StaffUsersPage() {
                     <td>{isActive ? 'Active' : 'Inactive'}</td>
                     <td>{lastLogin}</td>
                     {canAdmin && (
-                    <td>
+                    <td className="staff-actions">
                       {!mayManage && <small>Super only</small>}
                       {mayManage && (
                         <button
@@ -265,10 +242,23 @@ export function StaffUsersPage() {
                           className="ghost"
                           onClick={() => {
                             updateMutation.reset()
-                            setEditing({ staffId, email: String(user.email ?? ''), role })
+                            setEditing({ user, staffId, firstName, lastName, email: String(user.email ?? ''), role })
                           }}
                         >
                           Edit
+                        </button>
+                      )}{' '}
+                      {mayManage && (
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={() => {
+                            resetMutation.reset()
+                            setResetPassword('')
+                            setResetting({ staffId, name: displayName })
+                          }}
+                        >
+                          Reset password
                         </button>
                       )}{' '}
                       {!mayManage ? null : isActive ? (
@@ -299,6 +289,52 @@ export function StaffUsersPage() {
         </div>
       </section>
 
+      {resetting && (
+        <div className="modal-backdrop" role="presentation" onClick={() => setResetting(null)}>
+          <section
+            className="panel modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Reset password for ${resetting.staffId}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2>Reset password</h2>
+            <p className="panel-note">
+              For <strong>{resetting.name}</strong> ({resetting.staffId}). Use a PIN of at least 6 digits, or a password
+              of at least 8 characters with letters and numbers.
+            </p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                resetMutation.mutate({ staffId: resetting.staffId, password: resetPassword.trim() })
+              }}
+            >
+              <label className="field">
+                <span>New password or PIN</span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={resetPassword}
+                  onChange={(event) => setResetPassword(event.target.value)}
+                  required
+                />
+              </label>
+
+              {resetMutation.isError && <div className="error-banner">{resetMutation.error.message}</div>}
+
+              <div className="reservation-actions">
+                <button type="submit" disabled={resetMutation.isPending || !resetPassword.trim()}>
+                  {resetMutation.isPending ? 'Saving...' : 'Reset password'}
+                </button>
+                <button type="button" className="ghost" onClick={() => setResetting(null)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
       {editing && (
         <div className="modal-backdrop" role="presentation" onClick={() => setEditing(null)}>
           <section
@@ -309,12 +345,49 @@ export function StaffUsersPage() {
             onClick={(event) => event.stopPropagation()}
           >
             <h2>Edit {editing.staffId}</h2>
+
+            <dl className="detail-list staff-detail-list">
+              <div>
+                <dt>Staff ID</dt>
+                <dd>{editing.staffId}</dd>
+              </div>
+              <div>
+                <dt>Status</dt>
+                <dd>{editing.user.isActive ? 'Active' : 'Inactive'}</dd>
+              </div>
+              <div>
+                <dt>Last login</dt>
+                <dd>{formatWhen(editing.user.lastLogin)}</dd>
+              </div>
+              <div>
+                <dt>Created</dt>
+                <dd>{formatWhen(editing.user.createdAt)}</dd>
+              </div>
+            </dl>
+
             <form
               onSubmit={(event) => {
                 event.preventDefault()
                 updateMutation.mutate(editing)
               }}
             >
+              <label className="field">
+                <span>First name</span>
+                <input
+                  value={editing.firstName}
+                  required
+                  onChange={(event) => setEditing({ ...editing, firstName: event.target.value })}
+                />
+              </label>
+
+              <label className="field">
+                <span>Last name</span>
+                <input
+                  value={editing.lastName}
+                  onChange={(event) => setEditing({ ...editing, lastName: event.target.value })}
+                />
+              </label>
+
               <label className="field">
                 <span>Email</span>
                 <input
