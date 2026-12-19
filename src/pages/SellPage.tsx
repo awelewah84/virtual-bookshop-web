@@ -32,6 +32,8 @@ export function SellPage() {
   const [payMode, setPayMode] = useState<PayMode>('full')
   const [depositText, setDepositText] = useState('')
   const [cashText, setCashText] = useState('')
+  // Ticked when the desk can't hand the change back now: the shop then owes it to the member.
+  const [owesChange, setOwesChange] = useState(false)
   const [formError, setFormError] = useState('')
   const [lastSale, setLastSale] = useState<Reservation | null>(null)
 
@@ -137,6 +139,7 @@ export function SellPage() {
     setPayMode('full')
     setDepositText('')
     setCashText('')
+    setOwesChange(false)
     setFormError('')
     setQuery('')
   }
@@ -146,10 +149,21 @@ export function SellPage() {
     onSuccess: async (reservation) => {
       resetSale()
       setLastSale(reservation)
-      toast.success(reservation.status === 'PAID' ? 'Sale completed.' : 'Order saved.')
+      const owed = typeof reservation.balanceDue === 'number' && reservation.balanceDue < 0
+      toast.success(
+        owed
+          ? `Sale completed. ${formatCurrency(Math.abs(reservation.balanceDue ?? 0))} change owed to the member.`
+          : reservation.status === 'PAID'
+            ? 'Sale completed.'
+            : 'Order saved.',
+      )
+      // Reports keep their own copies of stock and cash figures, so refresh those too.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['catalog'] }),
         queryClient.invalidateQueries({ queryKey: ['reservations'] }),
+        queryClient.invalidateQueries({ queryKey: ['stock-sales-overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['sales-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['cash-summary'] }),
       ])
     },
     onError: async (error) => {
@@ -170,13 +184,29 @@ export function SellPage() {
 
     const name = customerName.trim()
     let amountPaidPence = 0
+    let note: string | undefined
 
     if (payMode === 'full') {
       if (changePence !== null && changePence < 0) {
         setFormError('Cash handed over is less than the total. Use Deposit for a part payment.')
         return
       }
-      amountPaidPence = totalPence
+
+      const hasChange = cashPence !== null && changePence !== null && changePence > 0
+      if (hasChange && owesChange) {
+        if (name.length < 2) {
+          setFormError("Enter the member's name so the change owed can be paid back later.")
+          return
+        }
+        // Record every penny received; the server then shows the change as owed to the member.
+        amountPaidPence = cashPence
+        note = `Cash ${formatCurrency(fromPence(cashPence))}, change ${formatCurrency(fromPence(changePence))} owed`
+      } else {
+        amountPaidPence = totalPence
+        if (hasChange) {
+          note = `Cash ${formatCurrency(fromPence(cashPence))}, change ${formatCurrency(fromPence(changePence))} given`
+        }
+      }
     } else {
       if (name.length < 2) {
         setFormError("Enter the member's name so the order can be found later.")
@@ -193,6 +223,7 @@ export function SellPage() {
           return
         }
         amountPaidPence = depositPence
+        note = 'Deposit'
       }
     }
 
@@ -200,7 +231,7 @@ export function SellPage() {
       customerName: name || undefined,
       items: basket.map((book) => ({ bookId: book.id, quantity: book.quantity })),
       amountPaid: fromPence(amountPaidPence),
-      note: payMode === 'deposit' ? 'Deposit' : undefined,
+      note,
     })
   }
 
@@ -213,6 +244,7 @@ export function SellPage() {
         : 'Reserve books'
 
   const lastSaleBalance = typeof lastSale?.balanceDue === 'number' ? lastSale.balanceDue : 0
+  const owingChange = payMode === 'full' && owesChange && changePence !== null && changePence > 0
 
   return (
     <div className="sell-layout">
@@ -283,7 +315,7 @@ export function SellPage() {
 
       <section className="panel sell-basket-panel" ref={basketRef} id="basket">
         {lastSale && (
-          <div className={`sale-receipt${lastSaleBalance > 0 ? ' has-balance' : ''}`} role="status">
+          <div className={`sale-receipt${lastSaleBalance !== 0 ? ' has-balance' : ''}`} role="status">
             <strong>{lastSale.status === 'PAID' ? 'Sale completed' : 'Order saved'}</strong>
             <span>
               {String(lastSale.customerName ?? '')} · {String(lastSale.reservationNo ?? '')}
@@ -291,6 +323,7 @@ export function SellPage() {
             <span>
               Paid {formatCurrency(lastSale.amountPaid ?? 0)}
               {lastSaleBalance > 0 && ` · ${formatCurrency(lastSaleBalance)} still to pay`}
+              {lastSaleBalance < 0 && ` · ${formatCurrency(Math.abs(lastSaleBalance))} change owed to member`}
             </span>
           </div>
         )}
@@ -365,7 +398,7 @@ export function SellPage() {
           <p className="panel-note segmented-hint">{PAY_MODES.find((mode) => mode.value === payMode)?.hint}</p>
 
           <label className="field">
-            <span>{payMode === 'full' ? "Member's name (optional)" : "Member's name"}</span>
+            <span>{payMode === 'full' && !owingChange ? "Member's name (optional)" : "Member's name"}</span>
             <input
               type="text"
               value={customerName}
@@ -410,9 +443,22 @@ export function SellPage() {
                 />
               </label>
               {changePence !== null && changePence > 0 && basket.length > 0 && (
-                <p className="money-callout change-due">
-                  Change to give: <strong>{formatCurrency(fromPence(changePence))}</strong>
-                </p>
+                <>
+                  <label className="check-row">
+                    <input type="checkbox" checked={owesChange} onChange={(event) => setOwesChange(event.target.checked)} />
+                    <span>Can't give change now — the shop owes it to the member</span>
+                  </label>
+                  {owesChange ? (
+                    <p className="money-callout owed-to-member">
+                      Change owed to member: <strong>{formatCurrency(fromPence(changePence))}</strong>
+                      <small>Pay it back later from Orders → Owed to member.</small>
+                    </p>
+                  ) : (
+                    <p className="money-callout change-due">
+                      Change to give: <strong>{formatCurrency(fromPence(changePence))}</strong>
+                    </p>
+                  )}
+                </>
               )}
             </>
           )}

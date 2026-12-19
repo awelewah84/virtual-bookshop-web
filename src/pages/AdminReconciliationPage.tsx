@@ -380,7 +380,7 @@ export function AdminReconciliationPage() {
     queryFn: getStockSalesOverview,
   })
 
-  type StockOverviewSortKey = 'title' | 'author' | 'category' | 'totalStock' | 'stockSold' | 'stockLeft'
+  type StockOverviewSortKey = 'title' | 'author' | 'category' | 'totalStock' | 'stockSold' | 'stockHeld' | 'stockLeft'
   const [stockSort, setStockSort] = useState<{ key: StockOverviewSortKey; dir: 'asc' | 'desc' }>({ key: 'title', dir: 'asc' })
 
   function handleStockSort(key: StockOverviewSortKey) {
@@ -828,6 +828,10 @@ export function AdminReconciliationPage() {
               <strong>{toSafeNumber(stockOverviewQuery.data?.totals.stockSold)}</strong>
             </article>
             <article className="report-stat-card">
+              <span className="report-stat-label">Held on orders</span>
+              <strong>{toSafeNumber(stockOverviewQuery.data?.totals.stockHeld)}</strong>
+            </article>
+            <article className="report-stat-card">
               <span className="report-stat-label">Left</span>
               <strong>{toSafeNumber(stockOverviewQuery.data?.totals.stockLeft)}</strong>
             </article>
@@ -837,13 +841,14 @@ export function AdminReconciliationPage() {
             <table>
               <thead>
                 <tr>
-                  {(['title', 'author', 'category', 'totalStock', 'stockSold', 'stockLeft'] as const).map((col) => {
+                  {(['title', 'author', 'category', 'totalStock', 'stockSold', 'stockHeld', 'stockLeft'] as const).map((col) => {
                     const labels: Record<typeof col, string> = {
                       title: 'Title',
                       author: 'Author',
                       category: 'Category',
                       totalStock: 'Total Stock',
                       stockSold: 'Sold',
+                      stockHeld: 'Held',
                       stockLeft: 'Left',
                     }
                     const isActive = stockSort.key === col
@@ -866,7 +871,7 @@ export function AdminReconciliationPage() {
               <tbody>
                 {sortedStockBooks.length === 0 && !stockOverviewQuery.isFetching && (
                   <tr>
-                    <td colSpan={6}>No stock overview rows available.</td>
+                    <td colSpan={7}>No stock overview rows available.</td>
                   </tr>
                 )}
 
@@ -880,6 +885,7 @@ export function AdminReconciliationPage() {
                       <td>{String(book.category ?? '-')}</td>
                       <td>{toSafeNumber(book.totalStock)}</td>
                       <td>{toSafeNumber(book.stockSold)}</td>
+                      <td>{toSafeNumber(book.stockHeld)}</td>
                       <td>{toSafeNumber(book.stockLeft)}</td>
                     </tr>
                   )
