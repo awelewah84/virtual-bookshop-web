@@ -269,6 +269,8 @@ export interface StockSalesOverviewTotals extends ApiRecord {
   booksCount?: number
   totalStock?: number
   stockSold?: number
+  /** On open orders (reserved or deposit paid): off the shelf, not yet sold. */
+  stockHeld?: number
   stockLeft?: number
 }
 
@@ -279,6 +281,8 @@ export interface StockSalesOverviewBook extends ApiRecord {
   category?: string
   totalStock?: number
   stockSold?: number
+  /** On open orders (reserved or deposit paid): off the shelf, not yet sold. */
+  stockHeld?: number
   stockLeft?: number
 }
 

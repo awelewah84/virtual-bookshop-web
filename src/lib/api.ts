@@ -262,6 +262,18 @@ export async function recordReservationPayment(reservationNo: string, payload: R
   return result.data ?? {}
 }
 
+/** Admin only, within 48 hours of a paid sale: records cash handed over whose change was not given back. */
+export async function recordChangeOwed(
+  reservationNo: string,
+  payload: { cashReceived: number; note?: string },
+): Promise<Reservation> {
+  const result = await requestJson<ReservationEnvelope>(`/api/reservations/${encodeURIComponent(reservationNo)}/change-owed`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return result.data ?? {}
+}
+
 /** Desk sale: creates the order and records what was paid in one call. */
 export async function createQuickSale(payload: QuickSaleInput): Promise<Reservation> {
   const result = await requestJson<ReservationEnvelope>('/api/reservations/quick-sale', {
@@ -596,6 +608,7 @@ export async function getStockSalesOverview(): Promise<StockSalesOverview> {
       booksCount: typeof data.totals?.booksCount === 'number' ? data.totals.booksCount : 0,
       totalStock: typeof data.totals?.totalStock === 'number' ? data.totals.totalStock : 0,
       stockSold: typeof data.totals?.stockSold === 'number' ? data.totals.stockSold : 0,
+      stockHeld: typeof data.totals?.stockHeld === 'number' ? data.totals.stockHeld : 0,
       stockLeft: typeof data.totals?.stockLeft === 'number' ? data.totals.stockLeft : 0,
     },
     books: Array.isArray(data.books)
@@ -603,6 +616,7 @@ export async function getStockSalesOverview(): Promise<StockSalesOverview> {
           ...book,
           totalStock: typeof book.totalStock === 'number' ? book.totalStock : 0,
           stockSold: typeof book.stockSold === 'number' ? book.stockSold : 0,
+          stockHeld: typeof book.stockHeld === 'number' ? book.stockHeld : 0,
           stockLeft: typeof book.stockLeft === 'number' ? book.stockLeft : 0,
         }))
       : [],

@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import {
   cancelReservation,
   completeReservation,
   listCatalog,
   listReservations,
+  recordChangeOwed,
   recordReservationPayment,
   updateReservationAdmin,
 } from '../lib/api'
@@ -18,6 +20,16 @@ const RESERVATION_REFRESH_MS = 30_000
 const PAGE_SIZE = 40
 const MAX_BOOKS_PER_ORDER = 30
 const MAX_COPIES_PER_TITLE = 50
+/** Matches the server: admins can record change owed up to 48 hours after a sale. */
+const CHANGE_OWED_WINDOW_MS = 48 * 60 * 60 * 1000
+
+function canRecordChangeOwed(order: Reservation): boolean {
+  if (order.status !== 'PAID' || !order.completedAt) {
+    return false
+  }
+  const completedAt = new Date(order.completedAt).getTime()
+  return Number.isFinite(completedAt) && Date.now() - completedAt <= CHANGE_OWED_WINDOW_MS
+}
 
 function itemQuantity(item: { quantity?: number }): number {
   return typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1
@@ -292,6 +304,129 @@ function PaymentDialog({ state, onClose }: { state: PaymentDialogState; onClose:
   )
 }
 
+/** Admin: the member handed over more cash than the total and the desk could not give change. */
+function ChangeOwedDialog({ order, onClose }: { order: Reservation; onClose: () => void }) {
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const reservationNo = String(order.reservationNo ?? '')
+  const takenPence = (order.payments ?? []).reduce((sum, payment) => sum + Math.max(toPence(payment.amount), 0), 0)
+  const [cashText, setCashText] = useState('')
+  const [noteText, setNoteText] = useState('')
+  const [error, setError] = useState('')
+  const cashPence = parseMoneyToPence(cashText)
+  const owedPence = cashPence !== null ? cashPence - takenPence : 0
+
+  const mutation = useMutation({
+    mutationFn: (pence: number) =>
+      recordChangeOwed(reservationNo, { cashReceived: fromPence(pence), note: noteText.trim() || undefined }),
+    onSuccess: async (updated) => {
+      const owed = Math.max(-toPence(updated.balanceDue), 0)
+      toast.success(`Recorded. ${formatCurrency(fromPence(owed))} now owed to the member.`)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['reservations'] }),
+        queryClient.invalidateQueries({ queryKey: ['sales-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['cash-summary'] }),
+      ])
+      onClose()
+    },
+    onError: (mutationError) => setError(mutationError.message),
+  })
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError('')
+
+    if (cashPence === null || cashPence <= 0) {
+      setError('Enter the cash the member handed over, for example 10 or 20.')
+      return
+    }
+    if (owedPence <= 0) {
+      setError(`${formatCurrency(fromPence(takenPence))} is already recorded. Enter the full cash handed over.`)
+      return
+    }
+
+    mutation.mutate(cashPence)
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <section
+        className="panel modal-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Record change owed"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h2>Record change owed</h2>
+        <p className="panel-note">
+          {String(order.customerName ?? '')} · {reservationNo}
+        </p>
+        <p className="panel-note">
+          Use this when the member paid more than the total and was not given their change. Pay it back later with
+          Refund.
+        </p>
+
+        <dl className="money-summary">
+          <div>
+            <dt>Order total</dt>
+            <dd>{formatCurrency(order.totalCost ?? 0)}</dd>
+          </div>
+          <div>
+            <dt>Cash recorded</dt>
+            <dd>{formatCurrency(fromPence(takenPence))}</dd>
+          </div>
+          <div>
+            <dt>Change owed</dt>
+            <dd>{formatCurrency(fromPence(Math.max(owedPence, 0)))}</dd>
+          </div>
+        </dl>
+
+        <form onSubmit={submit}>
+          <label className="field">
+            <span>Cash the member handed over (£)</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={cashText}
+              onChange={(event) => setCashText(event.target.value)}
+              placeholder="10.00"
+              autoFocus
+              autoComplete="off"
+            />
+          </label>
+          <label className="field">
+            <span>Note (optional)</span>
+            <input
+              type="text"
+              value={noteText}
+              onChange={(event) => setNoteText(event.target.value)}
+              placeholder="No change in the till"
+              maxLength={120}
+              autoComplete="off"
+            />
+          </label>
+
+          {owedPence > 0 && (
+            <p className="money-callout owed-to-member">
+              Change owed to member: <strong>{formatCurrency(fromPence(owedPence))}</strong>
+            </p>
+          )}
+          {error && <div className="error-banner">{error}</div>}
+
+          <div className="reservation-actions">
+            <button type="submit" className="btn-large" disabled={mutation.isPending}>
+              {mutation.isPending ? 'Saving...' : 'Record change owed'}
+            </button>
+            <button type="button" className="ghost" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  )
+}
+
 function EditOrderDialog({ order, catalog, onClose }: { order: Reservation; catalog: Book[]; onClose: () => void }) {
   const toast = useToast()
   const queryClient = useQueryClient()
@@ -496,6 +631,8 @@ export function ReservationsPage() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [paymentDialog, setPaymentDialog] = useState<PaymentDialogState | null>(null)
   const [editingOrder, setEditingOrder] = useState<Reservation | null>(null)
+  const [changeOwedOrder, setChangeOwedOrder] = useState<Reservation | null>(null)
+  const { canAdmin } = useAuth()
 
   const catalogQuery = useQuery({ queryKey: ['catalog'], queryFn: listCatalog })
   const ordersQuery = useQuery({
@@ -752,11 +889,18 @@ export function ReservationsPage() {
                     Refund {formatCurrency(fromPence(-balance))}
                   </button>
                 )}
+                {canAdmin && canRecordChangeOwed(order) && (
+                  <button type="button" className="ghost" onClick={() => setChangeOwedOrder(order)} disabled={isBusy}>
+                    Record change owed
+                  </button>
+                )}
                 {isActive && (
                   <>
-                    <button type="button" className="ghost" onClick={() => setEditingOrder(order)} disabled={isBusy}>
-                      Edit
-                    </button>
+                    {canAdmin && (
+                      <button type="button" className="ghost" onClick={() => setEditingOrder(order)} disabled={isBusy}>
+                        Edit
+                      </button>
+                    )}
                     <button type="button" className="ghost danger" onClick={() => confirmCancel(order)} disabled={isBusy}>
                       Cancel order
                     </button>
@@ -775,6 +919,7 @@ export function ReservationsPage() {
       )}
 
       {paymentDialog && <PaymentDialog state={paymentDialog} onClose={() => setPaymentDialog(null)} />}
+      {changeOwedOrder && <ChangeOwedDialog order={changeOwedOrder} onClose={() => setChangeOwedOrder(null)} />}
       {editingOrder && (
         <EditOrderDialog order={editingOrder} catalog={catalogQuery.data ?? []} onClose={() => setEditingOrder(null)} />
       )}
