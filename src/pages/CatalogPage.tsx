@@ -15,6 +15,7 @@ import {
 import { createBookSchema, type CreateBookSchema } from '../lib/schemas'
 import { BookTable } from '../components/BookTable'
 import { useAuth } from '../hooks/useAuth'
+import { DeleteBookDialog } from '../components/DeleteBookDialog'
 import { BookEditForm } from '../components/BookEditForm'
 import { BookThumbnail } from '../components/BookThumbnail'
 import { BulkCoverDialog } from '../components/BulkCoverDialog'
@@ -35,6 +36,7 @@ export function CatalogPage() {
   const reservationsQuery = useQuery({ queryKey: ['reservations'], queryFn: listReservations })
   const restockQuery = useQuery({ queryKey: ['restock'], queryFn: listRestockRequests })
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null)
+  const [deletingBook, setDeletingBook] = useState(false)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [createThumbnail, setCreateThumbnail] = useState<File | null>(null)
   const [updateThumbnail, setUpdateThumbnail] = useState<File | null>(null)
@@ -198,6 +200,24 @@ export function CatalogPage() {
             />
 
             <BookEditForm key={`edit-${selectedId}`} bookId={selectedId} book={selectedBook} />
+
+            {canAdmin && (
+              <button type="button" className="ghost danger delete-book-btn" onClick={() => setDeletingBook(true)}>
+                Delete book
+              </button>
+            )}
+            {deletingBook && (
+              <DeleteBookDialog
+                book={{
+                  id: selectedId,
+                  title: String(selectedBook.title ?? ''),
+                  author: String(selectedBook.author ?? ''),
+                  stock: typeof selectedBook.stock === 'number' ? selectedBook.stock : 0,
+                }}
+                onDeleted={() => setSelectedBookId(null)}
+                onClose={() => setDeletingBook(false)}
+              />
+            )}
 
             <StoreCoverPanel
               key={selectedId}

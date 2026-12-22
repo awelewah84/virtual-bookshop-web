@@ -214,6 +214,11 @@ export async function updateBookStock(bookId: string, payload: UpdateStockInput)
   })
 }
 
+/** Admin and Super only: deletes a book added by mistake. Refused while any order has it. */
+export async function deleteBook(bookId: string): Promise<unknown> {
+  return requestJson(`/api/catalog/${encodeURIComponent(bookId)}`, { method: 'DELETE' })
+}
+
 /** Admin only: marks whether a book's stock count matches what physically arrived. */
 export async function setBookStockReconciled(bookId: string, reconciled: boolean): Promise<unknown> {
   return requestJson(`/api/catalog/${bookId}/reconciled`, {
