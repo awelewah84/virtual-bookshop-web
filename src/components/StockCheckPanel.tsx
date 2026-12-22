@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
+import { DeleteBookDialog } from './DeleteBookDialog'
 import { clearUnreconciledStock, setBookStockReconciled } from '../lib/api'
 import type { Book } from '../types/api'
 
@@ -37,6 +38,7 @@ export function StockCheckPanel({ books }: { books: Book[] }) {
   const [search, setSearch] = useState('')
   const [pendingId, setPendingId] = useState<string | null>(null)
   const [clearing, setClearing] = useState(false)
+  const [deleting, setDeleting] = useState<StockRow | null>(null)
 
   const rows = useMemo(() => toRows(books), [books])
   const notReconciled = rows.filter((row) => !row.reconciled)
@@ -126,6 +128,11 @@ export function StockCheckPanel({ books }: { books: Book[] }) {
                 <td>
                   <strong>{row.title}</strong>
                   {row.author && <small>{row.author}</small>}
+                  {canAdmin && !row.reconciled && (
+                    <button type="button" className="link-button danger" onClick={() => setDeleting(row)}>
+                      Delete book
+                    </button>
+                  )}
                 </td>
                 <td className="num">{row.stock}</td>
                 <td className="center">
@@ -143,6 +150,7 @@ export function StockCheckPanel({ books }: { books: Book[] }) {
         </table>
       </div>
 
+      {deleting && <DeleteBookDialog book={deleting} onClose={() => setDeleting(null)} />}
       {clearing && <ClearUnreconciledDialog rows={notReconciled} onClose={() => setClearing(false)} />}
     </section>
   )
