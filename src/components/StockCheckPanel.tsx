@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
-import { clearUnreconciledStock, setBookStockReconciled } from '../lib/api'
+import { correctUnreconciledStock, setBookStockReconciled } from '../lib/api'
 import type { Book } from '../types/api'
 
 type Filter = 'all' | 'reconciled' | 'not-reconciled'
@@ -70,7 +70,7 @@ export function StockCheckPanel({ books }: { books: Book[] }) {
       <h2>Stock check</h2>
       <p className="panel-note">
         {canAdmin
-          ? 'Untick a book whose stock count does not match what physically arrived. Then clear the stock of the unticked books in one go.'
+          ? 'Untick a book whose stock count does not match what physically arrived. Then correct the unticked books in one go: never arrived, or the right count.'
           : 'Books an Admin has marked as not matching what physically arrived are shown as not reconciled.'}
       </p>
 
@@ -87,7 +87,7 @@ export function StockCheckPanel({ books }: { books: Book[] }) {
 
         {canAdmin && notReconciled.length > 0 && (
           <button type="button" className="ghost danger" onClick={() => setClearing(true)}>
-            Clear stock of {notReconciled.length} not reconciled
+            Correct {notReconciled.length} not reconciled
           </button>
         )}
       </div>
@@ -143,25 +143,50 @@ export function StockCheckPanel({ books }: { books: Book[] }) {
         </table>
       </div>
 
-      {clearing && <ClearUnreconciledDialog rows={notReconciled} onClose={() => setClearing(false)} />}
+      {clearing && <CorrectStockDialog rows={notReconciled} onClose={() => setClearing(false)} />}
     </section>
   )
 }
 
-function ClearUnreconciledDialog({ rows, onClose }: { rows: StockRow[]; onClose: () => void }) {
+interface Correction {
+  neverArrived: boolean
+  correctStock: string
+}
+
+function CorrectStockDialog({ rows, onClose }: { rows: StockRow[]; onClose: () => void }) {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [confirmed, setConfirmed] = useState(false)
-  const copies = rows.reduce((sum, row) => sum + row.stock, 0)
+  const [corrections, setCorrections] = useState<Record<string, Correction>>(() =>
+    Object.fromEntries(rows.map((row) => [row.id, { neverArrived: true, correctStock: String(row.stock) }])),
+  )
+
+  const update = (id: string, change: Partial<Correction>) =>
+    setCorrections((current) => ({ ...current, [id]: { ...current[id], ...change } }))
+
+  const parsed = rows.map((row) => {
+    const entry = corrections[row.id]
+    const count = Number(entry.correctStock)
+    const valid = entry.neverArrived || (entry.correctStock.trim() !== '' && Number.isInteger(count) && count >= 0)
+    const correct = entry.neverArrived ? 0 : count
+    return { row, entry, valid, correct, difference: valid ? correct - row.stock : 0 }
+  })
+  const allValid = parsed.every((item) => item.valid)
 
   const mutation = useMutation({
-    mutationFn: () => clearUnreconciledStock(rows.map((row) => row.id)),
+    mutationFn: () =>
+      correctUnreconciledStock(
+        parsed.map(({ row, entry, correct }) =>
+          entry.neverArrived ? { bookId: row.id, neverArrived: true } : { bookId: row.id, neverArrived: false, correctStock: correct },
+        ),
+      ),
     onSuccess: async (result) => {
-      const withOrders = result.books.filter((book) => book.openOrders > 0)
+      const onOrders = result.books.filter((book) => book.neverArrived && book.copiesOnOrders > 0)
       toast.success(
-        `Stock set to 0 for ${result.booksCleared} ${result.booksCleared === 1 ? 'book' : 'books'}, ${result.copiesRemoved} ${result.copiesRemoved === 1 ? 'copy' : 'copies'} removed.` +
-          (withOrders.length > 0
-            ? ` ${withOrders.length} of them still have open orders: check those in Orders & Balances.`
+        `Stock corrected for ${result.booksCorrected} ${result.booksCorrected === 1 ? 'book' : 'books'}` +
+          ` (${result.neverArrived} never arrived). See Reports > Stock check.` +
+          (onOrders.length > 0
+            ? ` ${onOrders.length} that never arrived ${onOrders.length === 1 ? 'is' : 'are'} on orders: check those in Orders & Balances.`
             : ''),
       )
       await queryClient.invalidateQueries()
@@ -175,24 +200,59 @@ function ClearUnreconciledDialog({ rows, onClose }: { rows: StockRow[]; onClose:
         className="panel modal-panel"
         role="dialog"
         aria-modal="true"
-        aria-label="Clear stock not reconciled"
+        aria-label="Correct stock not reconciled"
         onClick={(event) => event.stopPropagation()}
       >
-        <h2>Clear stock not reconciled</h2>
+        <h2>Correct stock not reconciled</h2>
         <p className="panel-note">
-          Sets the stock to 0 for {rows.length === 1 ? 'this book' : `these ${rows.length} books`}, {copies}{' '}
-          {copies === 1 ? 'copy' : 'copies'} in all. The books
-          stay in the list and are marked reconciled, since 0 is now the right count. Orders already taken are not changed.
+          For each book, tick <strong>Never arrived</strong> (stock goes to 0) or enter the right stock count. Each change is
+          recorded under Reports &gt; Stock check, and the books are ticked as reconciled again. Orders already taken are not
+          changed.
         </p>
 
-        <ul className="stock-clear-list">
-          {rows.map((row) => (
+        <ul className="stock-correct-list">
+          {parsed.map(({ row, entry, valid, correct, difference }) => (
             <li key={row.id}>
-              <span>
-                {row.title}
-                {row.author && <small>{row.author}</small>}
-              </span>
-              <strong>{row.stock}</strong>
+              <div className="stock-correct-book">
+                <span>
+                  {row.title}
+                  {row.author && <small>{row.author}</small>}
+                </span>
+                <small>
+                  In system: <strong>{row.stock}</strong>
+                  {valid && difference !== 0 && (
+                    <span className={difference < 0 ? 'diff-down' : 'diff-up'}>
+                      {' '}
+                      → {correct} ({difference > 0 ? '+' : ''}
+                      {difference})
+                    </span>
+                  )}
+                </small>
+              </div>
+              <div className="stock-correct-inputs">
+                <label className="check-row compact">
+                  <input
+                    type="checkbox"
+                    checked={entry.neverArrived}
+                    onChange={(event) => update(row.id, { neverArrived: event.target.checked })}
+                  />
+                  <span>Never arrived</span>
+                </label>
+                {!entry.neverArrived && (
+                  <label className="stock-correct-count">
+                    <span>Right count</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      aria-label={`${row.title} right stock count`}
+                      aria-invalid={!valid}
+                      value={entry.correctStock}
+                      onChange={(event) => update(row.id, { correctStock: event.target.value })}
+                    />
+                  </label>
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -200,7 +260,7 @@ function ClearUnreconciledDialog({ rows, onClose }: { rows: StockRow[]; onClose:
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            if (confirmed) {
+            if (confirmed && allValid) {
               mutation.mutate()
             }
           }}
@@ -210,11 +270,12 @@ function ClearUnreconciledDialog({ rows, onClose }: { rows: StockRow[]; onClose:
             <span>I have checked these against the notes of what actually arrived.</span>
           </label>
 
+          {!allValid && <div className="error-banner">Enter a whole number of 0 or more for each right count.</div>}
           {mutation.isError && <div className="error-banner">{mutation.error.message}</div>}
 
           <div className="reservation-actions">
-            <button type="submit" className="danger-solid" disabled={!confirmed || mutation.isPending}>
-              {mutation.isPending ? 'Clearing...' : 'Set stock to 0'}
+            <button type="submit" className="danger-solid" disabled={!confirmed || !allValid || mutation.isPending}>
+              {mutation.isPending ? 'Saving...' : 'Save corrections'}
             </button>
             <button type="button" className="ghost" onClick={onClose}>
               Cancel

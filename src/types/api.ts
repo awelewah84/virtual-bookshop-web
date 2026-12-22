@@ -313,6 +313,7 @@ export interface SalesClearPreview {
   depositsHeld: number
   paymentsCount: number
   restockRequestsCount: number
+  stockChecksCount: number
 }
 
 export interface StoreCoverMatch {

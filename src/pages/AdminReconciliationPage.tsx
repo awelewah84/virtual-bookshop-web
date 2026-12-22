@@ -10,12 +10,13 @@ import {
 } from '../lib/api'
 import { ClearReportDialog } from '../components/ClearReportDialog'
 import { SalesArchivesPanel } from '../components/SalesArchivesPanel'
+import { StockCheckReportPanel } from '../components/StockCheckReportPanel'
 import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import { formatCurrency } from '../lib/currency'
 import type { Reservation, SalesSummaryByStaffRow, SalesSummaryRow } from '../types/api'
 
-type ReportTab = 'sales' | 'stock-overview' | 'archives'
+type ReportTab = 'sales' | 'stock-overview' | 'stock-check' | 'archives'
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10)
@@ -475,6 +476,15 @@ export function AdminReconciliationPage() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'stock-check'}
+          className={`report-tab${activeTab === 'stock-check' ? ' active' : ''}`}
+          onClick={() => setActiveTab('stock-check')}
+        >
+          Stock Check
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'archives'}
           className={`report-tab${activeTab === 'archives' ? ' active' : ''}`}
           onClick={() => setActiveTab('archives')}
@@ -490,6 +500,7 @@ export function AdminReconciliationPage() {
 
       {isClearOpen && <ClearReportDialog onClose={() => setIsClearOpen(false)} />}
       {activeTab === 'archives' && <SalesArchivesPanel />}
+      {activeTab === 'stock-check' && <StockCheckReportPanel />}
 
       {activeTab === 'sales' && (
         <>
