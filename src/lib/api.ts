@@ -245,6 +245,20 @@ export async function completeReservation(reservationNo: string): Promise<unknow
   })
 }
 
+/** Admin and Super only. Removes an order recorded by mistake; a copy is kept under Reports > Archives. */
+export async function deleteReservation(
+  reservationNo: string,
+  payload: { reason: string; returnToStock: boolean },
+): Promise<{ reservationNo: string; archiveId: string; copiesReturnedToStock: number; amountRemoved: number }> {
+  const result = await requestJson<{
+    data: { reservationNo: string; archiveId: string; copiesReturnedToStock: number; amountRemoved: number }
+  }>(`/api/reservations/${encodeURIComponent(reservationNo)}/delete`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return result.data
+}
+
 export async function cancelReservation(reservationNo: string): Promise<unknown> {
   return requestJson(`/api/reservations/${encodeURIComponent(reservationNo)}/cancel`, {
     method: 'POST',

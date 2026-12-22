@@ -2161,6 +2161,17 @@ th {
   overflow-wrap: anywhere;
 }
 
+button.danger-solid {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+.order-delete-btn {
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+
 .check-row {
   display: grid;
   grid-template-columns: auto 1fr;

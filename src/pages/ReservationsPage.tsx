@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { DeleteOrderDialog } from '../components/DeleteOrderDialog'
 import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import {
@@ -632,6 +633,7 @@ export function ReservationsPage() {
   const [paymentDialog, setPaymentDialog] = useState<PaymentDialogState | null>(null)
   const [editingOrder, setEditingOrder] = useState<Reservation | null>(null)
   const [changeOwedOrder, setChangeOwedOrder] = useState<Reservation | null>(null)
+  const [deletingOrder, setDeletingOrder] = useState<Reservation | null>(null)
   const { canAdmin } = useAuth()
 
   const catalogQuery = useQuery({ queryKey: ['catalog'], queryFn: listCatalog })
@@ -906,6 +908,16 @@ export function ReservationsPage() {
                     </button>
                   </>
                 )}
+                {canAdmin && (
+                  <button
+                    type="button"
+                    className="ghost danger order-delete-btn"
+                    onClick={() => setDeletingOrder(order)}
+                    disabled={isBusy}
+                  >
+                    Delete order
+                  </button>
+                )}
               </div>
             </article>
           )
@@ -920,6 +932,7 @@ export function ReservationsPage() {
 
       {paymentDialog && <PaymentDialog state={paymentDialog} onClose={() => setPaymentDialog(null)} />}
       {changeOwedOrder && <ChangeOwedDialog order={changeOwedOrder} onClose={() => setChangeOwedOrder(null)} />}
+      {deletingOrder && <DeleteOrderDialog order={deletingOrder} onClose={() => setDeletingOrder(null)} />}
       {editingOrder && (
         <EditOrderDialog order={editingOrder} catalog={catalogQuery.data ?? []} onClose={() => setEditingOrder(null)} />
       )}
