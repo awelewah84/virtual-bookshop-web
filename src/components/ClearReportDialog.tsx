@@ -32,7 +32,7 @@ export function ClearReportDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const nothingToClear = preview !== undefined && preview.ordersCount === 0 && preview.restockRequestsCount === 0
+  const nothingToClear = preview !== undefined && preview.ordersCount === 0 && preview.restockRequestsCount === 0 && preview.stockChecksCount === 0
 
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
@@ -66,6 +66,12 @@ export function ClearReportDialog({ onClose }: { onClose: () => void }) {
               <dt>Requests</dt>
               <dd>{preview.restockRequestsCount}</dd>
             </div>
+            {preview.stockChecksCount > 0 && (
+              <div>
+                <dt>Stock checks</dt>
+                <dd>{preview.stockChecksCount}</dd>
+              </div>
+            )}
           </dl>
         )}
 

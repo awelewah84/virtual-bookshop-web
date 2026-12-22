@@ -214,6 +214,11 @@ export async function updateBookStock(bookId: string, payload: UpdateStockInput)
   })
 }
 
+/** Admin and Super only: deletes a book added by mistake. Refused while any order has it. */
+export async function deleteBook(bookId: string): Promise<unknown> {
+  return requestJson(`/api/catalog/${encodeURIComponent(bookId)}`, { method: 'DELETE' })
+}
+
 /** Admin only: marks whether a book's stock count matches what physically arrived. */
 export async function setBookStockReconciled(bookId: string, reconciled: boolean): Promise<unknown> {
   return requestJson(`/api/catalog/${bookId}/reconciled`, {
@@ -222,19 +227,79 @@ export async function setBookStockReconciled(bookId: string, reconciled: boolean
   })
 }
 
-export interface ClearUnreconciledResult {
-  booksCleared: number
-  copiesRemoved: number
-  books: { id: string; title: string; author: string; copiesRemoved: number; openOrders: number }[]
+export interface StockCorrection {
+  bookId: string
+  /** True when none of it arrived: stock goes to 0. */
+  neverArrived: boolean
+  correctStock?: number
 }
 
-/** Admin only: sets stock to 0 for the given books that are marked not reconciled. */
-export async function clearUnreconciledStock(bookIds: string[]): Promise<ClearUnreconciledResult> {
-  const result = await requestJson<{ data: ClearUnreconciledResult }>('/api/catalog/unreconciled/clear-stock', {
+export interface StockCorrectionResult {
+  booksCorrected: number
+  neverArrived: number
+  copiesRemoved: number
+  copiesAdded: number
+  books: {
+    id: string
+    title: string
+    systemStock: number
+    correctStock: number
+    difference: number
+    neverArrived: boolean
+    copiesOnOrders: number
+    openOrders: number
+  }[]
+}
+
+/** Admin only: corrects the stock of unticked books, and records each change for the stock check report. */
+export async function correctUnreconciledStock(corrections: StockCorrection[]): Promise<StockCorrectionResult> {
+  const result = await requestJson<{ data: StockCorrectionResult }>('/api/catalog/unreconciled/correct', {
     method: 'POST',
-    body: JSON.stringify({ bookIds }),
+    body: JSON.stringify({ corrections }),
   })
   return result.data
+}
+
+export interface StockReconciliationRow {
+  id: string
+  title: string
+  author: string
+  systemStock: number
+  correctStock: number
+  difference: number
+  neverArrived: boolean
+  result: string
+  copiesOnOrders: number
+  reconciledBy: string | null
+  createdAt: string
+}
+
+export interface StockReconciliationReport {
+  totals: {
+    corrections: number
+    neverArrived: number
+    short: number
+    over: number
+    copiesRemoved: number
+    copiesAdded: number
+    copiesOnOrdersNeverArrived: number
+  }
+  rows: StockReconciliationRow[]
+}
+
+export async function getStockReconciliationReport(): Promise<StockReconciliationReport> {
+  return requestJson<StockReconciliationReport>('/api/reports/stock-reconciliation')
+}
+
+export async function exportStockReconciliationCsv(): Promise<Blob> {
+  const token = getAccessToken()
+  const response = await fetch(`${API_BASE_URL}/api/reports/stock-reconciliation.csv`, {
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  })
+  if (!response.ok) {
+    throw new Error((await response.text()) || `Request failed with status ${response.status}`)
+  }
+  return response.blob()
 }
 
 export async function listReservations(): Promise<Reservation[]> {
@@ -385,6 +450,7 @@ export async function getSalesClearPreview(): Promise<SalesClearPreview> {
     depositsHeld: data.depositsHeld ?? 0,
     paymentsCount: data.paymentsCount ?? 0,
     restockRequestsCount: data.restockRequestsCount ?? 0,
+    stockChecksCount: data.stockChecksCount ?? 0,
   }
 }
 
