@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import {
   cancelReservation,
+  reopenReservation,
   completeReservation,
   listCatalog,
   listReservations,
@@ -730,8 +731,26 @@ export function ReservationsPage() {
     }
   }
 
+  const reopenMutation = useMutation({
+    mutationFn: reopenReservation,
+    onSuccess: async () => {
+      toast.success('Order re-opened. Its books are held again.')
+      await refreshAll()
+    },
+    onError: (error) => toast.error(error.message),
+  })
+
+  const confirmReopen = (order: Reservation) => {
+    const copies = (order.items ?? []).reduce((sum, item) => sum + itemQuantity(item), 0)
+    const message = `Re-open this order for ${String(order.customerName ?? '')}? ${copies} ${copies === 1 ? 'copy is' : 'copies are'} taken from stock again and the order is held for them as an open order.`
+
+    if (window.confirm(message)) {
+      reopenMutation.mutate(String(order.reservationNo ?? ''))
+    }
+  }
+
   const isSearching = search.trim().length > 0
-  const isBusy = completeMutation.isPending || cancelMutation.isPending
+  const isBusy = completeMutation.isPending || cancelMutation.isPending || reopenMutation.isPending
 
   return (
     <section className="panel orders-panel">
@@ -907,6 +926,11 @@ export function ReservationsPage() {
                       Cancel order
                     </button>
                   </>
+                )}
+                {canAdmin && (status === 'CANCELLED' || status === 'EXPIRED') && (
+                  <button type="button" className="ghost" onClick={() => confirmReopen(order)} disabled={isBusy}>
+                    Re-open order
+                  </button>
                 )}
                 {canAdmin && (
                   <button

@@ -288,6 +288,13 @@ export async function cancelReservation(reservationNo: string): Promise<unknown>
   })
 }
 
+/** Admin and Super only: puts a cancelled or expired order back to open, taking its copies from stock again. */
+export async function reopenReservation(reservationNo: string): Promise<unknown> {
+  return requestJson(`/api/reservations/${encodeURIComponent(reservationNo)}/reopen`, {
+    method: 'POST',
+  })
+}
+
 type ReservationEnvelope = { message?: string; data?: Reservation }
 
 /** Deposit or balance payment (positive amount) or refund (negative amount). */
