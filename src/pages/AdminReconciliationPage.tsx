@@ -566,66 +566,79 @@ export function AdminReconciliationPage() {
             </button>
           </div>
 
-          <h3>Staff Users</h3>
-          <p className="panel-note">Select one or more staff users to filter payment records.</p>
+          <details className="staff-filter">
+            <summary>
+              <span className="staff-filter-title">Filter by staff</span>
+              <span className="staff-filter-current">{selectedStaffLabel}</span>
+            </summary>
 
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Select</th>
-                  <th>Name</th>
-                  <th>Staff ID</th>
-                  <th>Status</th>
-                  <th>Last Login</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(staffUsersQuery.data ?? []).length === 0 && (
-                  <tr>
-                    <td colSpan={5}>No staff users found.</td>
-                  </tr>
+            <div className="staff-filter-body">
+              <div className="staff-filter-note">
+                <p className="panel-note">Tick one or more staff to see only the payments they took.</p>
+                {normalizedSelectedStaffIds.length > 0 && (
+                  <button type="button" className="link-button" onClick={() => setSelectedStaffIds([])}>
+                    Show all staff
+                  </button>
                 )}
+              </div>
 
-                {(staffUsersQuery.data ?? []).map((user, index) => {
-                  const staffId = String(user.staffId ?? `staff-${index + 1}`)
-                  const firstName = String(user.firstName ?? '').trim()
-                  const lastName = String(user.lastName ?? '').trim()
-                  const displayName = `${firstName} ${lastName}`.trim() || '-'
-                  const isActive = user.isActive !== false
-                  const checked = normalizedSelectedStaffIds.includes(staffId)
-                  const lastLogin = user.lastLogin ? new Date(String(user.lastLogin)).toLocaleString() : '-'
-
-                  return (
-                    <tr key={staffId}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => {
-                            setSelectedStaffIds((prev) => {
-                              if (prev.includes(staffId)) {
-                                return prev.filter((value) => value !== staffId)
-                              }
-
-                              return [...prev, staffId]
-                            })
-                          }}
-                          aria-label={`Select ${staffId}`}
-                        />
-                      </td>
-                      <td>{displayName}</td>
-                      <td>{staffId}</td>
-                      <td>{isActive ? 'Active' : 'Inactive'}</td>
-                      <td>{lastLogin}</td>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Select</th>
+                      <th>Name</th>
+                      <th>Staff ID</th>
+                      <th>Status</th>
+                      <th>Last Login</th>
                     </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {(staffUsersQuery.data ?? []).length === 0 && (
+                      <tr>
+                        <td colSpan={5}>No staff users found.</td>
+                      </tr>
+                    )}
 
-          <p className="panel-note">Staff payment filter: {selectedStaffLabel}</p>
+                    {(staffUsersQuery.data ?? []).map((user, index) => {
+                      const staffId = String(user.staffId ?? `staff-${index + 1}`)
+                      const firstName = String(user.firstName ?? '').trim()
+                      const lastName = String(user.lastName ?? '').trim()
+                      const displayName = `${firstName} ${lastName}`.trim() || '-'
+                      const isActive = user.isActive !== false
+                      const checked = normalizedSelectedStaffIds.includes(staffId)
+                      const lastLogin = user.lastLogin ? new Date(String(user.lastLogin)).toLocaleString() : '-'
+
+                      return (
+                        <tr key={staffId}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setSelectedStaffIds((prev) => {
+                                  if (prev.includes(staffId)) {
+                                    return prev.filter((value) => value !== staffId)
+                                  }
+
+                                  return [...prev, staffId]
+                                })
+                              }}
+                              aria-label={`Select ${staffId}`}
+                            />
+                          </td>
+                          <td>{displayName}</td>
+                          <td>{staffId}</td>
+                          <td>{isActive ? 'Active' : 'Inactive'}</td>
+                          <td>{lastLogin}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </details>
 
           {staffUsersQuery.isError && <div className="error-banner">Unable to load staff list: {staffUsersQuery.error.message}</div>}
 

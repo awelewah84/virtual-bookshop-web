@@ -2713,3 +2713,61 @@ button.danger-solid {
   color: var(--warn);
   background: var(--warn-soft);
 }
+
+/* ---------- Reports: staff filter ---------- */
+
+.staff-filter {
+  margin: 0.4rem 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.staff-filter summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.75rem;
+  padding: 0.75rem 0.9rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.staff-filter summary::-webkit-details-marker {
+  display: none;
+}
+
+.staff-filter summary::before {
+  content: '\25B8';
+  display: inline-block;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--ink);
+  transition: transform 0.15s ease;
+}
+
+.staff-filter[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.staff-filter-title {
+  font-weight: 700;
+}
+
+.staff-filter-current {
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.staff-filter-body {
+  padding: 0 0.9rem 0.9rem;
+}
+
+.staff-filter-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
