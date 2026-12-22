@@ -14,6 +14,8 @@ export interface Book extends ApiRecord {
   storeUrl?: string | null
   /** Set once the book has a cover image. */
   thumbnailUpdatedAt?: string | null
+  /** False when an Admin has marked the stock count as not matching what physically arrived. */
+  stockReconciled?: boolean
 }
 
 export interface ReservationItem {

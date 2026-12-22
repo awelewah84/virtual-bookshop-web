@@ -214,6 +214,29 @@ export async function updateBookStock(bookId: string, payload: UpdateStockInput)
   })
 }
 
+/** Admin only: marks whether a book's stock count matches what physically arrived. */
+export async function setBookStockReconciled(bookId: string, reconciled: boolean): Promise<unknown> {
+  return requestJson(`/api/catalog/${bookId}/reconciled`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reconciled }),
+  })
+}
+
+export interface ClearUnreconciledResult {
+  booksCleared: number
+  copiesRemoved: number
+  books: { id: string; title: string; author: string; copiesRemoved: number; openOrders: number }[]
+}
+
+/** Admin only: sets stock to 0 for the given books that are marked not reconciled. */
+export async function clearUnreconciledStock(bookIds: string[]): Promise<ClearUnreconciledResult> {
+  const result = await requestJson<{ data: ClearUnreconciledResult }>('/api/catalog/unreconciled/clear-stock', {
+    method: 'POST',
+    body: JSON.stringify({ bookIds }),
+  })
+  return result.data
+}
+
 export async function listReservations(): Promise<Reservation[]> {
   const data = await requestJson<unknown>('/api/reservations')
   return resolveList<Reservation>(data)
