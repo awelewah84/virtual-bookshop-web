@@ -161,7 +161,10 @@ interface Correction {
   correctStock: string
 }
 
-function CorrectStockDialog({ rows, onClose }: { rows: StockRow[]; onClose: () => void }) {
+function CorrectStockDialog({ rows: openingRows, onClose }: { rows: StockRow[]; onClose: () => void }) {
+  // The books are fixed when the dialog opens: a catalogue refresh meanwhile (another book
+  // unticked elsewhere) must not add a row the form has no entry for.
+  const [rows] = useState(openingRows)
   const toast = useToast()
   const queryClient = useQueryClient()
   const [confirmed, setConfirmed] = useState(false)
@@ -241,6 +244,7 @@ function CorrectStockDialog({ rows, onClose }: { rows: StockRow[]; onClose: () =
                 <label className="check-row compact">
                   <input
                     type="checkbox"
+                    aria-label={`${row.title} never arrived`}
                     checked={entry.neverArrived}
                     onChange={(event) => update(row.id, { neverArrived: event.target.checked })}
                   />
