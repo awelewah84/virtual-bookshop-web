@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useForm } from 'react-hook-form'
+import { StockCheckPanel } from '../components/StockCheckPanel'
 import { useToast } from '../hooks/useToast'
 import { createRestockRequest, listCatalog, listRestockRequests, updateBookStock } from '../lib/api'
 import { createRestockSchema, updateStockSchema, type CreateRestockSchema, type UpdateStockSchema } from '../lib/schemas'
@@ -223,6 +224,8 @@ export function AdminStockPage() {
           </table>
         </div>
       </section>
+
+      <StockCheckPanel books={catalogQuery.data ?? []} />
     </div>
   )
 }
